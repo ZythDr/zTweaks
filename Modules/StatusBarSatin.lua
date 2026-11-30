@@ -1,1 +1,327 @@
-bG9jYWwgXywgbnMgPSAuLi4KbG9jYWwgU2F0aW4gPSB7fQpucy5TdGF0dXNCYXJTYXRpbiA9IFNhdGluCmxvY2FsIHVucGFjayA9IHVucGFjayBvciB0YWJsZS51bnBhY2sKCmxvY2FsIFNXRUVQX0RFR1JFRVMgPSAxODAKbG9jYWwgTU9ERVJOX1RFWFRVUkVfT1VURVJfUkFUSU8gPSAuNDkyCmxvY2FsIE1PREVSTl9URVhUVVJFX1JFRkVSRU5DRV9SQURJVVMgPSAxMDAKbG9jYWwgTU9ERVJOX1RFWFRVUkVfTUFYX1dJRFRIID0gMzIKbG9jYWwgTU9ERVJOX1RFWFRVUkVfUklNX1dJRFRIX1JBVElPID0gLjAwNDUKbG9jYWwgQlJPTlpFID0gey42NiwgLjQ5LCAuMjgsIC45MH0KbG9jYWwgU1RBUlRfQk9SREVSX1dJRFRIID0gMQpsb2NhbCBTVEFSVF9GQURFX1dJRFRIID0gMwpsb2NhbCBTVEFSVF9GQURFX0JSSUdIVE5FU1MgPSAuMjAKbG9jYWwgVFJBQ0tfT1BBQ0lUWSA9IC45OApsb2NhbCBYUF9DT0xPUiA9IHsuNTAsIC4xOSwgLjc0LCAxfQpsb2NhbCBSRVNURURfWFBfQ09MT1IgPSB7LjE1LCAuNDgsIC44NiwgMX0KbG9jYWwgQ0FQX1dJRFRILCBDQVBfSU5TRVQgPSAzLCAuMzgKbG9jYWwgUkVTVEVEX0NBUF9XSURUSCA9IDIKbG9jYWwgQ0FQX0xJR0hURU4sIENBUF9HQUlOX0xJR0hURU4sIENBUF9PUEFDSVRZID0gLjQyLCAuMzgsIC44Ngpsb2NhbCBBRFZBTkNFX1NFQ09ORFMsIEhJR0hMSUdIVF9TRUNPTkRTID0gLjQ1LCAxCmxvY2FsIEhJR0hMSUdIVF9MSUdIVEVOLCBISUdITElHSFRfT1BBQ0lUWSA9IC4zNiwgLjcyCmxvY2FsIFNFR01FTlRTID0gMTI4CmxvY2FsIEFTU0VUID0gJ0ludGVyZmFjZVxcQWRkT25zXFx6VHdlYWtzXFxNZWRpYVxcUmFkaWFsU2F0aW4nCmxvY2FsIFNUUklQID0gQVNTRVQgLi4gJ1N0cmlwLnRnYScKU2F0aW4uQVJDX1JPVEFUSU9OX09GRlNFVCA9IG1hdGgucmFkKDIpCmxvY2FsIFNUQVJUX0FOR0xFID0gbWF0aC5waSArIFNhdGluLkFSQ19ST1RBVElPTl9PRkZTRVQKbG9jYWwgU1dFRVAgPSBtYXRoLnJhZChTV0VFUF9ERUdSRUVTKQpsb2NhbCBOQVRJVkVfRlJBQ1RJT04gPSBTV0VFUCAvIG1hdGgucGkKCmxvY2FsIGZ1bmN0aW9uIENsYW1wKHZhbHVlLCBsb3csIGhpZ2gpCiAgICByZXR1cm4gbWF0aC5tYXgobG93LCBtYXRoLm1pbihoaWdoLCB2YWx1ZSkpCmVuZAoKZnVuY3Rpb24gU2F0aW4uR2V0T3V0ZXJSYWRpdXMoaW5uZXIsIHRoaWNrbmVzcykKICAgIGxvY2FsIHN0cmlkZSA9IENsYW1wKG1hdGguZmxvb3IodGhpY2tuZXNzICogTU9ERVJOX1RFWFRVUkVfUkVGRVJFTkNFX1JBRElVUyAvIGlubmVyICsgLjUpLAogICAgICAgIDEsIE1PREVSTl9URVhUVVJFX01BWF9XSURUSCkKICAgIHJldHVybiBpbm5lciAqICgxICsgc3RyaWRlIC8gTU9ERVJOX1RFWFRVUkVfUkVGRVJFTkNFX1JBRElVUyksIHN0cmlkZQplbmQKCmxvY2FsIGZ1bmN0aW9uIEVhc2VPdXQodCkKICAgIHJldHVybiAxIC0gKDEgLSB0KV4zCmVuZAoKbG9jYWwgZnVuY3Rpb24gTGlnaHRlbihjb2xvciwgYW1vdW50KQogICAgcmV0dXJuIGNvbG9yWzFdICsgKDEgLSBjb2xvclsxXSkgKiBhbW91bnQsCiAgICAgICAgY29sb3JbMl0gKyAoMSAtIGNvbG9yWzJdKSAqIGFtb3VudCwKICAgICAgICBjb2xvclszXSArICgxIC0gY29sb3JbM10pICogYW1vdW50CmVuZAoKbG9jYWwgZnVuY3Rpb24gUGxhY2VTbGljZSh0ZXh0dXJlLCBwYXJlbnQsIGlubmVyLCBvdXRlciwgYW5nbGVBLCBhbmdsZUIpCiAgICBpZiB0ZXh0dXJlLnNhdGluSW5uZXIgPT0gaW5uZXIgYW5kIHRleHR1cmUuc2F0aW5PdXRlciA9PSBvdXRlcgogICAgICAgIGFuZCB0ZXh0dXJlLnNhdGluU3RhcnQgPT0gYW5nbGVBIGFuZCB0ZXh0dXJlLnNhdGluRW5kID09IGFuZ2xlQiB0aGVuIHJldHVybiBlbmQKICAgIHRleHR1cmUuc2F0aW5Jbm5lciwgdGV4dHVyZS5zYXRpbk91dGVyID0gaW5uZXIsIG91dGVyCiAgICB0ZXh0dXJlLnNhdGluU3RhcnQsIHRleHR1cmUuc2F0aW5FbmQgPSBhbmdsZUEsIGFuZ2xlQgogICAgbG9jYWwgYW5nbGUgPSAoYW5nbGVBICsgYW5nbGVCKSAvIDIKICAgIGxvY2FsIHJhZGl1cyA9IChpbm5lciArIG91dGVyKSAvIDIKICAgIHRleHR1cmU6Q2xlYXJBbGxQb2ludHMoKQogICAgdGV4dHVyZTpTZXRQb2ludCgnQ0VOVEVSJywgcGFyZW50LCAnQ0VOVEVSJywgbWF0aC5zaW4oYW5nbGUpICogcmFkaXVzLCBtYXRoLmNvcyhhbmdsZSkgKiByYWRpdXMpCiAgICB0ZXh0dXJlOlNldFNpemUobWF0aC5tYXgoLjAxLCAyICogcmFkaXVzICogbWF0aC50YW4obWF0aC5hYnMoYW5nbGVCIC0gYW5nbGVBKSAvIDIpKSwgb3V0ZXIgLSBpbm5lcikKICAgIHRleHR1cmU6U2V0Um90YXRpb24oLWFuZ2xlKQplbmQKCmxvY2FsIGZ1bmN0aW9uIFBsYWNlU3RyaXAoc3RyaXAsIHBhcmVudCwgaW5uZXIsIG91dGVyLCBzdGFydEFuZ2xlLCBzd2VlcCkKICAgIGxvY2FsIGFuZ2xlID0gc3RhcnRBbmdsZSArIHN3ZWVwIC8gMgogICAgbG9jYWwgcmFkaXVzID0gKGlubmVyICsgb3V0ZXIpIC8gMgogICAgc3RyaXA6Q2xlYXJBbGxQb2ludHMoKQogICAgc3RyaXA6U2V0UG9pbnQoJ0NFTlRFUicsIHBhcmVudCwgJ0NFTlRFUicsIG1hdGguc2luKGFuZ2xlKSAqIHJhZGl1cywgbWF0aC5jb3MoYW5nbGUpICogcmFkaXVzKQogICAgc3RyaXA6U2V0U2l6ZShtYXRoLm1heCguMDEsIHJhZGl1cyAqIG1hdGguYWJzKHN3ZWVwKSksIG91dGVyIC0gaW5uZXIpCiAgICBzdHJpcDpTZXRSb3RhdGlvbigtYW5nbGUpCmVuZAoKbG9jYWwgZnVuY3Rpb24gTmV3U2xpY2UoZnJhbWUsIGxheWVyLCBzdWJsZXZlbCwgdGV4dHVyZWQpCiAgICBsb2NhbCBzbGljZSA9IGZyYW1lOkNyZWF0ZVRleHR1cmUobmlsLCBsYXllciwgbmlsLCBzdWJsZXZlbCkKICAgIGlmIHNsaWNlLlNldFNuYXBUb1BpeGVsR3JpZCB0aGVuIHNsaWNlOlNldFNuYXBUb1BpeGVsR3JpZChmYWxzZSkgZW5kCiAgICBpZiB0ZXh0dXJlZCB0aGVuCiAgICAgICAgc2xpY2U6U2V0VGV4dHVyZShTVFJJUCkKICAgICAgICBzbGljZTpTZXRCbGVuZE1vZGUoJ0JMRU5EJykKICAgIGVsc2UKICAgICAgICBzbGljZTpTZXRDb2xvclRleHR1cmUoMSwgMSwgMSwgMSkKICAgIGVuZAogICAgc2xpY2U6SGlkZSgpCiAgICByZXR1cm4gc2xpY2UKZW5kCgpsb2NhbCBmdW5jdGlvbiBTYW1wbGVNb3Rpb24oYXJjLCBub3cpCiAgICBsb2NhbCBtb3Rpb24gPSBhcmMubW90aW9uCiAgICBpZiBub3QgbW90aW9uIHRoZW4gcmV0dXJuIGFyYy50YXJnZXQsIDAgZW5kCiAgICBsb2NhbCBlbGFwc2VkID0gbm93IC0gbW90aW9uLnN0YXJ0ZWQKICAgIGxvY2FsIGRpc3BsYXllZCA9IG1vdGlvbi5mcm9tICsgKGFyYy50YXJnZXQgLSBtb3Rpb24uZnJvbSkKICAgICAgICAqIEVhc2VPdXQoQ2xhbXAoZWxhcHNlZCAvIEFEVkFOQ0VfU0VDT05EUywgMCwgMSkpCiAgICBsb2NhbCBlbmVyZ3kgPSAxIC0gQ2xhbXAoKGVsYXBzZWQgLSBBRFZBTkNFX1NFQ09ORFMpIC8gSElHSExJR0hUX1NFQ09ORFMsIDAsIDEpCiAgICBpZiBlbmVyZ3kgPD0gMCB0aGVuIGFyYy5tb3Rpb24gPSBuaWwgZW5kCiAgICByZXR1cm4gZGlzcGxheWVkLCBlbmVyZ3kKZW5kCgotLSBUaGUga2V5IGlkZW50aWZpZXMgdGhlIGFjdHVhbCBYUCBsZXZlbCBvciByZXB1dGF0aW9uIGJhbmQsIGluZGVwZW5kZW50bHkgb2YgcmVmcmVzaGVzLgpmdW5jdGlvbiBTYXRpbi5VcGRhdGVQcm9ncmVzcyhhcmMsIHN0YXRlLCBub3csIGFuaW1hdGUpCiAgICBsb2NhbCB0YXJnZXQgPSBDbGFtcChzdGF0ZS5mcmFjdGlvbiwgMCwgMSkKICAgIGlmIG5vdCBhbmltYXRlIG9yIGFyYy5yYW5nZUtleSB+PSBzdGF0ZS5yYW5nZUtleSBvciBhcmMudGFyZ2V0ID09IG5pbCBvciB0YXJnZXQgPCBhcmMudGFyZ2V0IHRoZW4KICAgICAgICBhcmMubW90aW9uID0gbmlsCiAgICBlbHNlaWYgdGFyZ2V0ID4gYXJjLnRhcmdldCB0aGVuCiAgICAgICAgbG9jYWwgZGlzcGxheWVkID0gU2FtcGxlTW90aW9uKGFyYywgbm93KQogICAgICAgIGxvY2FsIGdhaW5Gcm9tID0gYXJjLm1vdGlvbiBhbmQgYXJjLm1vdGlvbi5nYWluRnJvbSBvciBkaXNwbGF5ZWQKICAgICAgICBhcmMubW90aW9uID0ge2Zyb20gPSBkaXNwbGF5ZWQsIGdhaW5Gcm9tID0gZ2FpbkZyb20sIHN0YXJ0ZWQgPSBub3d9CiAgICBlbmQKICAgIGFyYy50YXJnZXQsIGFyYy5yYW5nZUtleSA9IHRhcmdldCwgc3RhdGUucmFuZ2VLZXkKZW5kCgpmdW5jdGlvbiBTYXRpbi5DcmVhdGVBcmMocGFyZW50LCBraW5kLCBzaWRlLCBjb25maWd1cmVOYXRpdmUsIHBvc2l0aW9uTmF0aXZlKQogICAgbG9jYWwgZnJhbWUgPSBDcmVhdGVGcmFtZSgnRnJhbWUnLCBuaWwsIHBhcmVudCkKICAgIGZyYW1lOlNldEFsbFBvaW50cyhwYXJlbnQpCiAgICBmcmFtZTpFbmFibGVNb3VzZShmYWxzZSkKICAgIGxvY2FsIGRpcmVjdGlvbiA9IHNpZGUgPT0gJ0xlZnQnIGFuZCAxIG9yIC0xCiAgICBsb2NhbCBhcmMgPSB7ZnJhbWUgPSBmcmFtZSwga2luZCA9IGtpbmQsIHN0YXJ0QW5nbGUgPSBTVEFSVF9BTkdMRSwgc3dlZXBBbmdsZSA9IGRpcmVjdGlvbiAqIFNXRUVQLAogICAgICAgIGdhaW5TbGljZXMgPSB7fSwgc2lkZSA9IHNpZGUsIGRpcmVjdGlvbiA9IGRpcmVjdGlvbn0KCiAgICBsb2NhbCBkZXRhaWwgPSBDcmVhdGVGcmFtZSgnRnJhbWUnLCBuaWwsIGZyYW1lKQogICAgZGV0YWlsOlNldEFsbFBvaW50cyhmcmFtZSkKICAgIGRldGFpbDpFbmFibGVNb3VzZShmYWxzZSkKICAgIGFyYy5kZXRhaWwgPSBkZXRhaWwKICAgIGxvY2FsIHN0YXJ0RmFkZSA9IGRldGFpbDpDcmVhdGVUZXh0dXJlKG5pbCwgJ09WRVJMQVknLCBuaWwsIDApCiAgICBzdGFydEZhZGU6U2V0Q29sb3JUZXh0dXJlKDEsIDEsIDEsIDEpCiAgICBsb2NhbCBsZWZ0ID0gc2lkZSA9PSAnTGVmdCcKICAgIGxvY2FsIHN0YXJ0Qm9yZGVyID0gZGV0YWlsOkNyZWF0ZVRleHR1cmUobmlsLCAnT1ZFUkxBWScsIG5pbCwgMCkKICAgIHN0YXJ0RmFkZTpTZXRQb2ludChsZWZ0IGFuZCAnUklHSFQnIG9yICdMRUZUJywgc3RhcnRCb3JkZXIsIGxlZnQgYW5kICdMRUZUJyBvciAnUklHSFQnKQogICAgYXJjLnN0YXJ0Qm9yZGVyID0gc3RhcnRCb3JkZXIKICAgIGFyYy5zdGFydEZhZGUgPSBzdGFydEZhZGUKICAgIGFyYy5jYXAgPSBOZXdTbGljZShkZXRhaWwsICdPVkVSTEFZJywgMiwgZmFsc2UpCgogICAgaWYga2luZCA9PSAneHAnIHRoZW4KICAgICAgICBhcmMucmVzdGVkQ2FwID0gTmV3U2xpY2UoZGV0YWlsLCAnT1ZFUkxBWScsIDEsIGZhbHNlKQogICAgICAgIGFyYy5yZXN0ZWRDYXA6U2V0VmVydGV4Q29sb3IoLjYyLCAuODQsIDEsIC45MCkKICAgIGVuZAoKICAgIGxvY2FsIGZ1bmN0aW9uIE5hdGl2ZUxheWVyKG5hbWUpCiAgICAgICAgbG9jYWwgYmFyID0gQ3JlYXRlRnJhbWUoJ1N0YXR1c0JhcicsIG5pbCwgZnJhbWUpCiAgICAgICAgYXJjW25hbWVdID0gYmFyCiAgICAgICAgbG9jYWwgcGF0aCA9IG5hbWUgPT0gJ2JvcmRlcicgYW5kIEFTU0VUIC4uICdCb3JkZXInIC4uIHNpZGUgLi4gJy50Z2EnIG9yIEFTU0VUIC4uICcwNCcgLi4gc2lkZSAuLiAnLnRnYScKICAgICAgICByZXR1cm4gY29uZmlndXJlTmF0aXZlKGJhciwgcGF0aCwgU1RBUlRfQU5HTEUsIGRpcmVjdGlvbiAqIG1hdGgucGksIDAsIEJST05aRSkKICAgIGVuZAogICAgbG9jYWwgb2ssIG5hdGl2ZSA9IHBjYWxsKGZ1bmN0aW9uKCkKICAgICAgICByZXR1cm4gTmF0aXZlTGF5ZXIoJ3RyYWNrJykgYW5kIChraW5kIH49ICd4cCcgb3IgTmF0aXZlTGF5ZXIoJ3Jlc2VydmUnKSkKICAgICAgICAgICAgYW5kIE5hdGl2ZUxheWVyKCdmaWxsJykgYW5kIE5hdGl2ZUxheWVyKCdib3JkZXInKQogICAgZW5kKQogICAgYXJjLm5hdGl2ZSA9IG9rIGFuZCBuYXRpdmUKICAgIGlmIG5vdCBhcmMubmF0aXZlIHRoZW4KICAgICAgICBmb3IgXywgbmFtZSBpbiBpcGFpcnMoeyd0cmFjaycsICdyZXNlcnZlJywgJ2ZpbGwnLCAnYm9yZGVyJ30pIGRvCiAgICAgICAgICAgIGlmIGFyY1tuYW1lXSB0aGVuIGFyY1tuYW1lXTpIaWRlKCk7IGFyY1tuYW1lXSA9IG5pbCBlbmQKICAgICAgICBlbmQKICAgICAgICBhcmMuc2xpY2VzLCBhcmMucmltU2xpY2VzID0ge30sIHt9CiAgICAgICAgZm9yIGluZGV4ID0gMSwgU0VHTUVOVFMgZG8KICAgICAgICAgICAgYXJjLnNsaWNlc1tpbmRleF0gPSBOZXdTbGljZShmcmFtZSwgJ0FSVFdPUksnLCAwLCB0cnVlKQogICAgICAgICAgICBhcmMucmltU2xpY2VzW2luZGV4XSA9IE5ld1NsaWNlKGRldGFpbCwgJ09WRVJMQVknLCAxLCBmYWxzZSkKICAgICAgICAgICAgYXJjLnJpbVNsaWNlc1tpbmRleF06U2V0VmVydGV4Q29sb3IodW5wYWNrKEJST05aRSkpCiAgICAgICAgZW5kCiAgICBlbmQKCiAgICBmdW5jdGlvbiBhcmM6U2V0R2VvbWV0cnkod2lkdGgsIGhlaWdodCwgdGhpY2tuZXNzLCBvZmZzZXQpCiAgICAgICAgbG9jYWwgaW5uZXIgPSBtYXRoLm1heCgxLCBtYXRoLm1pbih3aWR0aCwgaGVpZ2h0KSAvIDIgKyBvZmZzZXQpCiAgICAgICAgLS0gU2VsZWN0IHRoZSBuZWFyZXN0IG1hc2sgYXNwZWN0IHJhdGlvLCB0aGVuIHNjYWxlIGFsbCBsYXllcnMgdG8gdGhlIHNhbWUgYWN0dWFsIHJhZGl1cy4KICAgICAgICBsb2NhbCBvdXRlciwgc3RyaWRlID0gU2F0aW4uR2V0T3V0ZXJSYWRpdXMoaW5uZXIsIHRoaWNrbmVzcykKICAgICAgICBsb2NhbCBzdHJhdGEsIGxldmVsID0gcGFyZW50OkdldEZyYW1lU3RyYXRhKCksIHBhcmVudDpHZXRGcmFtZUxldmVsKCkKICAgICAgICBpZiBzZWxmLmlubmVyID09IGlubmVyIGFuZCBzZWxmLm91dGVyID09IG91dGVyIGFuZCBzZWxmLnN0cmF0YSA9PSBzdHJhdGEgYW5kIHNlbGYubGV2ZWwgPT0gbGV2ZWwgdGhlbiByZXR1cm4gZW5kCiAgICAgICAgc2VsZi5pbm5lciwgc2VsZi5vdXRlciwgc2VsZi5zdHJhdGEsIHNlbGYubGV2ZWwsIHNlbGYudGhpY2tuZXNzID0gaW5uZXIsIG91dGVyLCBzdHJhdGEsIGxldmVsLCBvdXRlciAtIGlubmVyCiAgICAgICAgc3RhcnRCb3JkZXI6Q2xlYXJBbGxQb2ludHMoKQogICAgICAgIHN0YXJ0Qm9yZGVyOlNldFBvaW50KGxlZnQgYW5kICdSSUdIVCcgb3IgJ0xFRlQnLCBkZXRhaWwsICdDRU5URVInLCAwLCAtKGlubmVyICsgb3V0ZXIpIC8gMikKICAgICAgICBzdGFydEJvcmRlcjpTZXRTaXplKFNUQVJUX0JPUkRFUl9XSURUSCwgb3V0ZXIgLSBpbm5lcikKICAgICAgICBzdGFydEZhZGU6U2V0U2l6ZShTVEFSVF9GQURFX1dJRFRILCBvdXRlciAtIGlubmVyKQogICAgICAgIGZyYW1lOlNldEZyYW1lU3RyYXRhKHN0cmF0YSkKICAgICAgICBmcmFtZTpTZXRGcmFtZUxldmVsKGxldmVsICsgMSkKICAgICAgICBkZXRhaWw6U2V0RnJhbWVTdHJhdGEoc3RyYXRhKQogICAgICAgIGRldGFpbDpTZXRGcmFtZUxldmVsKGxldmVsICsgKHNlbGYubmF0aXZlIGFuZCA1IG9yIDIpKQogICAgICAgIGlmIHNlbGYubmF0aXZlIHRoZW4KICAgICAgICAgICAgbG9jYWwgZGlhbWV0ZXIgPSBvdXRlciAvIE1PREVSTl9URVhUVVJFX09VVEVSX1JBVElPCiAgICAgICAgICAgIGxvY2FsIHBhdGggPSBBU1NFVCAuLiAoJyUwMmQlcy50Z2EnKTpmb3JtYXQoc3RyaWRlLCBzaWRlKQogICAgICAgICAgICBsb2NhbCBmdW5jdGlvbiBQbGFjZShiYXIsIG9yZGVyKQogICAgICAgICAgICAgICAgaWYgbm90IGJhciB0aGVuIHJldHVybiBlbmQKICAgICAgICAgICAgICAgIGlmIHNlbGYudGV4dHVyZVBhdGggfj0gcGF0aCB0aGVuCiAgICAgICAgICAgICAgICAgICAgY29uZmlndXJlTmF0aXZlKGJhciwgcGF0aCwgU1RBUlRfQU5HTEUsIGRpcmVjdGlvbiAqIG1hdGgucGksIDAsIEJST05aRSkKICAgICAgICAgICAgICAgIGVuZAogICAgICAgICAgICAgICAgcG9zaXRpb25OYXRpdmUoYmFyLCBmcmFtZSwgZGlhbWV0ZXIsIGxldmVsICsgb3JkZXIpCiAgICAgICAgICAgIGVuZAogICAgICAgICAgICBQbGFjZShzZWxmLnRyYWNrLCAyKQogICAgICAgICAgICBQbGFjZShzZWxmLnJlc2VydmUsIDMpCiAgICAgICAgICAgIFBsYWNlKHNlbGYuZmlsbCwgNCkKICAgICAgICAgICAgcG9zaXRpb25OYXRpdmUoc2VsZi5ib3JkZXIsIGZyYW1lLCBkaWFtZXRlciwgbGV2ZWwgKyA2KQogICAgICAgICAgICBzZWxmLmJvcmRlcjpTZXRTdGF0dXNCYXJDb2xvcih1bnBhY2soQlJPTlpFKSkKICAgICAgICAgICAgc2VsZi5ib3JkZXI6U2V0VmFsdWUoTkFUSVZFX0ZSQUNUSU9OKQogICAgICAgICAgICBzZWxmLnRleHR1cmVQYXRoID0gcGF0aAogICAgICAgIGVsc2UKICAgICAgICAgICAgbG9jYWwgcmltVGhpY2tuZXNzID0gb3V0ZXIgKiBNT0RFUk5fVEVYVFVSRV9SSU1fV0lEVEhfUkFUSU8gLyBNT0RFUk5fVEVYVFVSRV9PVVRFUl9SQVRJTwogICAgICAgICAgICBmb3IgaW5kZXggPSAxLCBTRUdNRU5UUyBkbwogICAgICAgICAgICAgICAgbG9jYWwgZmlyc3QgPSBTVEFSVF9BTkdMRSArIHNlbGYuc3dlZXBBbmdsZSAqIChpbmRleCAtIDEpIC8gU0VHTUVOVFMKICAgICAgICAgICAgICAgIGxvY2FsIGxhc3QgPSBTVEFSVF9BTkdMRSArIHNlbGYuc3dlZXBBbmdsZSAqIGluZGV4IC8gU0VHTUVOVFMKICAgICAgICAgICAgICAgIFBsYWNlU2xpY2Uoc2VsZi5zbGljZXNbaW5kZXhdLCBmcmFtZSwgaW5uZXIsIG91dGVyLCBmaXJzdCwgbGFzdCkKICAgICAgICAgICAgICAgIFBsYWNlU2xpY2Uoc2VsZi5yaW1TbGljZXNbaW5kZXhdLCBkZXRhaWwsIG91dGVyIC0gcmltVGhpY2tuZXNzLCBvdXRlciwgZmlyc3QsIGxhc3QpCiAgICAgICAgICAgICAgICBzZWxmLnNsaWNlc1tpbmRleF06U2hvdygpCiAgICAgICAgICAgICAgICBzZWxmLnJpbVNsaWNlc1tpbmRleF06U2hvdygpCiAgICAgICAgICAgIGVuZAogICAgICAgICAgICBzZWxmLnNsaWNlUmV2aXNpb24gPSBuaWwKICAgICAgICBlbmQKICAgIGVuZAoKICAgIGZ1bmN0aW9uIGFyYzpTZXRTdGF0ZShzdGF0ZSwgc2V0dGluZ3MsIG5vdywgZmFsbGJhY2tUcmFjaywgcmVzZXJ2ZUNvbG9yKQogICAgICAgIFNhdGluLlVwZGF0ZVByb2dyZXNzKHNlbGYsIHN0YXRlLCBub3csIHNldHRpbmdzLmFuaW1hdGVHYWlucyB+PSBmYWxzZSkKICAgICAgICBsb2NhbCByZXN0ZWQgPSAoc3RhdGUucmVzdGVkWFAgb3IgMCkgPiAwCiAgICAgICAgc2VsZi5jb2xvciA9IGtpbmQgPT0gJ3hwJyBhbmQgKHJlc3RlZCBhbmQgUkVTVEVEX1hQX0NPTE9SIG9yIFhQX0NPTE9SKSBvciBzdGF0ZS5jb2xvcgogICAgICAgIGxvY2FsIHIsIGcsIGIgPSB1bnBhY2soc2VsZi5jb2xvcikKICAgICAgICByLCBnLCBiID0gciAqIFNUQVJUX0ZBREVfQlJJR0hUTkVTUywgZyAqIFNUQVJUX0ZBREVfQlJJR0hUTkVTUywgYiAqIFNUQVJUX0ZBREVfQlJJR0hUTkVTUwogICAgICAgIHN0YXJ0Qm9yZGVyOlNldENvbG9yVGV4dHVyZShyLCBnLCBiLCAxKQogICAgICAgIHN0YXJ0RmFkZTpTZXRHcmFkaWVudCgnSE9SSVpPTlRBTCcsIENyZWF0ZUNvbG9yKHIsIGcsIGIsIGxlZnQgYW5kIDAgb3IgMSksCiAgICAgICAgICAgIENyZWF0ZUNvbG9yKHIsIGcsIGIsIGxlZnQgYW5kIDEgb3IgMCkpCiAgICAgICAgc2VsZi50cmFja0NvbG9yID0gc3RhdGUudHJhY2tDb2xvciBvciBmYWxsYmFja1RyYWNrCiAgICAgICAgc2VsZi5yZXNlcnZlQ29sb3IgPSByZXNlcnZlQ29sb3IKICAgICAgICBzZWxmLnJlc2VydmVFbmQgPSByZXN0ZWQgYW5kIHN0YXRlLnJlc3RlZEVuZFByb2dyZXNzIG9yIDAKICAgICAgICBzZWxmLnNob3dDYXAgPSBzZXR0aW5ncy5zaG93RW5kcG9pbnRzIH49IGZhbHNlCiAgICAgICAgc2VsZi5zbGljZVJldmlzaW9uID0gbmlsCiAgICAgICAgaWYgc2VsZi5uYXRpdmUgdGhlbgogICAgICAgICAgICBsb2NhbCB0cmFjayA9IHNlbGYudHJhY2tDb2xvcgogICAgICAgICAgICBzZWxmLnRyYWNrOlNldFN0YXR1c0JhckNvbG9yKHRyYWNrWzFdLCB0cmFja1syXSwgdHJhY2tbM10sIFRSQUNLX09QQUNJVFkpCiAgICAgICAgICAgIHNlbGYudHJhY2s6U2V0VmFsdWUoTkFUSVZFX0ZSQUNUSU9OKQogICAgICAgICAgICBzZWxmLmZpbGw6U2V0U3RhdHVzQmFyQ29sb3IodW5wYWNrKHNlbGYuY29sb3IpKQogICAgICAgICAgICBpZiBzZWxmLnJlc2VydmUgdGhlbiBzZWxmLnJlc2VydmU6U2V0U3RhdHVzQmFyQ29sb3IodW5wYWNrKHNlbGYucmVzZXJ2ZUNvbG9yKSkgZW5kCiAgICAgICAgZW5kCiAgICAgICAgZnJhbWU6U2hvdygpCiAgICAgICAgcmV0dXJuIHNlbGY6QWR2YW5jZShub3cpCiAgICBlbmQKCiAgICBmdW5jdGlvbiBhcmM6QWR2YW5jZShub3cpCiAgICAgICAgbG9jYWwgcHJvZ3Jlc3MsIGVuZXJneSA9IFNhbXBsZU1vdGlvbihzZWxmLCBub3cpCiAgICAgICAgc2VsZi5kaXNwbGF5ZWQgPSBwcm9ncmVzcwogICAgICAgIGxvY2FsIHJlc2VydmUgPSBzZWxmLnJlc2VydmVFbmQgb3IgMAogICAgICAgIGlmIHNlbGYubmF0aXZlIHRoZW4KICAgICAgICAgICAgc2VsZi5maWxsOlNldFZhbHVlKHByb2dyZXNzICogTkFUSVZFX0ZSQUNUSU9OKQogICAgICAgICAgICBzZWxmLmZpbGw6U2V0U2hvd24ocHJvZ3Jlc3MgPiAwKQogICAgICAgICAgICBpZiBzZWxmLnJlc2VydmUgdGhlbgogICAgICAgICAgICAgICAgc2VsZi5yZXNlcnZlOlNldFZhbHVlKHJlc2VydmUgKiBOQVRJVkVfRlJBQ1RJT04pCiAgICAgICAgICAgICAgICBzZWxmLnJlc2VydmU6U2V0U2hvd24ocmVzZXJ2ZSA+IHByb2dyZXNzKQogICAgICAgICAgICBlbmQKICAgICAgICBlbHNlCiAgICAgICAgICAgIGxvY2FsIGVhcm5lZCA9IG1hdGguZmxvb3IocHJvZ3Jlc3MgKiBTRUdNRU5UUykKICAgICAgICAgICAgbG9jYWwgcmVzdGVkID0gbWF0aC5mbG9vcihyZXNlcnZlICogU0VHTUVOVFMpCiAgICAgICAgICAgIGxvY2FsIHNpZ25hdHVyZSA9IGVhcm5lZCAqIChTRUdNRU5UUyArIDEpICsgcmVzdGVkCiAgICAgICAgICAgIGlmIHNlbGYuc2xpY2VSZXZpc2lvbiB+PSBzaWduYXR1cmUgdGhlbgogICAgICAgICAgICAgICAgc2VsZi5zbGljZVJldmlzaW9uID0gc2lnbmF0dXJlCiAgICAgICAgICAgICAgICBmb3IgaW5kZXgsIHNsaWNlIGluIGlwYWlycyhzZWxmLnNsaWNlcykgZG8KICAgICAgICAgICAgICAgICAgICBsb2NhbCBjb2xvciA9IGluZGV4IDw9IGVhcm5lZCBhbmQgc2VsZi5jb2xvciBvciAoaW5kZXggPD0gcmVzdGVkIGFuZCBzZWxmLnJlc2VydmVDb2xvciBvciBzZWxmLnRyYWNrQ29sb3IpCiAgICAgICAgICAgICAgICAgICAgc2xpY2U6U2V0VmVydGV4Q29sb3IoY29sb3JbMV0sIGNvbG9yWzJdLCBjb2xvclszXSwgaW5kZXggPiBtYXRoLm1heChlYXJuZWQsIHJlc3RlZCkgYW5kIFRSQUNLX09QQUNJVFkgb3IgY29sb3JbNF0gb3IgMSkKICAgICAgICAgICAgICAgIGVuZAogICAgICAgICAgICBlbmQKICAgICAgICBlbmQKCiAgICAgICAgbG9jYWwgdmlzaWJsZSA9IDAKICAgICAgICAtLSBFYWNoIGhpZ2hsaWdodCBzbGljZSBpcyBsaW1pdGVkIHRvIHRoZSBnYWluIGludGVydmFsLCBpbmNsdWRpbmcgaXRzIHR3byBwYXJ0aWFsIGVuZCBzbGljZXMuCiAgICAgICAgbG9jYWwgZnJvbSA9IHNlbGYubW90aW9uIGFuZCBzZWxmLm1vdGlvbi5nYWluRnJvbSBvciBwcm9ncmVzcwogICAgICAgIGlmIGVuZXJneSA+IDAgYW5kIHByb2dyZXNzID4gZnJvbSB0aGVuCiAgICAgICAgICAgIGxvY2FsIHIsIGcsIGIgPSBMaWdodGVuKHNlbGYuY29sb3IsIEhJR0hMSUdIVF9MSUdIVEVOKQogICAgICAgICAgICBsb2NhbCBmaXJzdCwgbGFzdCA9IG1hdGguZmxvb3IoZnJvbSAqIFNFR01FTlRTKSArIDEsIG1hdGguY2VpbChwcm9ncmVzcyAqIFNFR01FTlRTKQogICAgICAgICAgICBmb3IgaW5kZXggPSBmaXJzdCwgbGFzdCBkbwogICAgICAgICAgICAgICAgbG9jYWwgYSA9IG1hdGgubWF4KGZyb20sIChpbmRleCAtIDEpIC8gU0VHTUVOVFMpCiAgICAgICAgICAgICAgICBsb2NhbCB6ID0gbWF0aC5taW4ocHJvZ3Jlc3MsIGluZGV4IC8gU0VHTUVOVFMpCiAgICAgICAgICAgICAgICB2aXNpYmxlID0gdmlzaWJsZSArIDEKICAgICAgICAgICAgICAgIGxvY2FsIHNsaWNlID0gc2VsZi5nYWluU2xpY2VzW3Zpc2libGVdCiAgICAgICAgICAgICAgICBpZiBub3Qgc2xpY2UgdGhlbgogICAgICAgICAgICAgICAgICAgIHNsaWNlID0gTmV3U2xpY2UoZGV0YWlsLCAnQVJUV09SSycsIDAsIHRydWUpCiAgICAgICAgICAgICAgICAgICAgc2VsZi5nYWluU2xpY2VzW3Zpc2libGVdID0gc2xpY2UKICAgICAgICAgICAgICAgIGVuZAogICAgICAgICAgICAgICAgUGxhY2VTbGljZShzbGljZSwgZGV0YWlsLCBzZWxmLmlubmVyICsgLjEwLCBzZWxmLm91dGVyIC0gLjEwLAogICAgICAgICAgICAgICAgICAgIFNUQVJUX0FOR0xFICsgc2VsZi5zd2VlcEFuZ2xlICogYSwgU1RBUlRfQU5HTEUgKyBzZWxmLnN3ZWVwQW5nbGUgKiB6KQogICAgICAgICAgICAgICAgc2xpY2U6U2V0VmVydGV4Q29sb3IociwgZywgYiwgZW5lcmd5ICogSElHSExJR0hUX09QQUNJVFkpCiAgICAgICAgICAgICAgICBzbGljZTpTaG93KCkKICAgICAgICAgICAgZW5kCiAgICAgICAgZW5kCiAgICAgICAgZm9yIGluZGV4ID0gdmlzaWJsZSArIDEsIHNlbGYudmlzaWJsZUdhaW5TbGljZXMgb3IgMCBkbyBzZWxmLmdhaW5TbGljZXNbaW5kZXhdOkhpZGUoKSBlbmQKICAgICAgICBzZWxmLnZpc2libGVHYWluU2xpY2VzID0gdmlzaWJsZQoKICAgICAgICBpZiBzZWxmLnJlc3RlZENhcCB0aGVuCiAgICAgICAgICAgIGxvY2FsIHNob3dSZXN0ZWQgPSBzZWxmLnNob3dDYXAgYW5kIHJlc2VydmUgPiBzZWxmLnRhcmdldAogICAgICAgICAgICBzZWxmLnJlc3RlZENhcDpTZXRTaG93bihzaG93UmVzdGVkKQogICAgICAgICAgICBpZiBzaG93UmVzdGVkIHRoZW4KICAgICAgICAgICAgICAgIGxvY2FsIHJhZGl1cyA9IChzZWxmLmlubmVyICsgc2VsZi5vdXRlcikgLyAyCiAgICAgICAgICAgICAgICBsb2NhbCBiYW5kID0gbWF0aC5taW4oUkVTVEVEX0NBUF9XSURUSCAvIHJhZGl1cywgU1dFRVAgKiAocmVzZXJ2ZSAtIHByb2dyZXNzKSkKICAgICAgICAgICAgICAgIGxvY2FsIGVuZGluZyA9IFNUQVJUX0FOR0xFICsgc2VsZi5zd2VlcEFuZ2xlICogcmVzZXJ2ZQogICAgICAgICAgICAgICAgbG9jYWwgaW5zZXQgPSBtYXRoLm1pbihDQVBfSU5TRVQsIHNlbGYudGhpY2tuZXNzICogLjIpCiAgICAgICAgICAgICAgICBQbGFjZVN0cmlwKHNlbGYucmVzdGVkQ2FwLCBkZXRhaWwsIHNlbGYuaW5uZXIgKyBpbnNldCwgc2VsZi5vdXRlciAtIGluc2V0LAogICAgICAgICAgICAgICAgICAgIGVuZGluZyAtIGRpcmVjdGlvbiAqIGJhbmQsIGRpcmVjdGlvbiAqIGJhbmQpCiAgICAgICAgICAgIGVuZAogICAgICAgIGVuZAoKICAgICAgICBzZWxmLmNhcDpTZXRTaG93bihzZWxmLnNob3dDYXAgYW5kIHByb2dyZXNzID4gMCkKICAgICAgICBpZiBzZWxmLnNob3dDYXAgYW5kIHByb2dyZXNzID4gMCB0aGVuCiAgICAgICAgICAgIGxvY2FsIHJhZGl1cyA9IChzZWxmLmlubmVyICsgc2VsZi5vdXRlcikgLyAyCiAgICAgICAgICAgIGxvY2FsIGJhbmQgPSBtYXRoLm1pbihDQVBfV0lEVEggLyByYWRpdXMsIFNXRUVQICogcHJvZ3Jlc3MpCiAgICAgICAgICAgIGxvY2FsIGVuZGluZyA9IFNUQVJUX0FOR0xFICsgc2VsZi5zd2VlcEFuZ2xlICogcHJvZ3Jlc3MKICAgICAgICAgICAgbG9jYWwgaW5zZXQgPSBtYXRoLm1pbihDQVBfSU5TRVQsIHNlbGYudGhpY2tuZXNzICogLjIpCiAgICAgICAgICAgIFBsYWNlU3RyaXAoc2VsZi5jYXAsIGRldGFpbCwgc2VsZi5pbm5lciArIGluc2V0LCBzZWxmLm91dGVyIC0gaW5zZXQsIGVuZGluZyAtIGRpcmVjdGlvbiAqIGJhbmQsIGRpcmVjdGlvbiAqIGJhbmQpCiAgICAgICAgICAgIGxvY2FsIHIsIGcsIGIgPSBMaWdodGVuKHNlbGYuY29sb3IsIENBUF9MSUdIVEVOICsgQ0FQX0dBSU5fTElHSFRFTiAqIGVuZXJneSkKICAgICAgICAgICAgc2VsZi5jYXA6U2V0VmVydGV4Q29sb3IociwgZywgYiwgQ0FQX09QQUNJVFkgKyAoMSAtIENBUF9PUEFDSVRZKSAqIGVuZXJneSkKICAgICAgICBlbmQKICAgICAgICByZXR1cm4gc2VsZi5tb3Rpb24gfj0gbmlsCiAgICBlbmQKCiAgICBmdW5jdGlvbiBhcmM6SGlkZSgpCiAgICAgICAgZnJhbWU6SGlkZSgpCiAgICAgICAgc2VsZi5tb3Rpb24sIHNlbGYucmFuZ2VLZXksIHNlbGYudGFyZ2V0ID0gbmlsLCBuaWwsIG5pbAogICAgICAgIGZvciBpbmRleCA9IDEsIHNlbGYudmlzaWJsZUdhaW5TbGljZXMgb3IgMCBkbyBzZWxmLmdhaW5TbGljZXNbaW5kZXhdOkhpZGUoKSBlbmQKICAgICAgICBzZWxmLnZpc2libGVHYWluU2xpY2VzID0gMAogICAgICAgIHNlbGYuY2FwOkhpZGUoKQogICAgICAgIGlmIHNlbGYucmVzdGVkQ2FwIHRoZW4gc2VsZi5yZXN0ZWRDYXA6SGlkZSgpIGVuZAogICAgZW5kCiAgICBmcmFtZTpIaWRlKCkKICAgIHJldHVybiBhcmMKZW5kCgpsb2NhbCBmdW5jdGlvbiBUaWNrKGZyYW1lKQogICAgbG9jYWwgbGF5b3V0LCBub3cgPSBmcmFtZS5zYXRpbkxheW91dCwgR2V0VGltZSgpCiAgICBsb2NhbCBydW5uaW5nID0gZmFsc2UKICAgIGZvciBfLCBhcmMgaW4gaXBhaXJzKGxheW91dC5hcmNzKSBkbwogICAgICAgIGlmIGFyYy5tb3Rpb24gYW5kIGFyYzpBZHZhbmNlKG5vdykgdGhlbiBydW5uaW5nID0gdHJ1ZSBlbmQKICAgIGVuZAogICAgaWYgbm90IHJ1bm5pbmcgdGhlbiBmcmFtZTpTZXRTY3JpcHQoJ09uVXBkYXRlJywgbmlsKSBlbmQKZW5kCgpmdW5jdGlvbiBTYXRpbi5TeW5jQW5pbWF0aW9uKGxheW91dCwgcnVubmluZykKICAgIGxheW91dC5mcmFtZS5zYXRpbkxheW91dCA9IGxheW91dAogICAgbGF5b3V0LmZyYW1lOlNldFNjcmlwdCgnT25VcGRhdGUnLCBydW5uaW5nIGFuZCBUaWNrIG9yIG5pbCkKZW5kCg==
+local _, ns = ...
+local Satin = {}
+ns.StatusBarSatin = Satin
+local unpack = unpack or table.unpack
+
+local SWEEP_DEGREES = 180
+local MODERN_TEXTURE_OUTER_RATIO = .492
+local MODERN_TEXTURE_REFERENCE_RADIUS = 100
+local MODERN_TEXTURE_MAX_WIDTH = 32
+local MODERN_TEXTURE_RIM_WIDTH_RATIO = .0045
+local BRONZE = {.66, .49, .28, .90}
+local START_BORDER_WIDTH = 1
+local START_FADE_WIDTH = 3
+local START_FADE_BRIGHTNESS = .20
+local TRACK_OPACITY = .98
+local XP_COLOR = {.50, .19, .74, 1}
+local RESTED_XP_COLOR = {.15, .48, .86, 1}
+local CAP_WIDTH, CAP_INSET = 3, .38
+local RESTED_CAP_WIDTH = 2
+local CAP_LIGHTEN, CAP_GAIN_LIGHTEN, CAP_OPACITY = .42, .38, .86
+local ADVANCE_SECONDS, HIGHLIGHT_SECONDS = .45, 1
+local HIGHLIGHT_LIGHTEN, HIGHLIGHT_OPACITY = .36, .72
+local SEGMENTS = 128
+local ASSET = 'Interface\\AddOns\\zTweaks\\Media\\RadialSatin'
+local STRIP = ASSET .. 'Strip.tga'
+local START_ANGLE = math.pi
+local SWEEP = math.rad(SWEEP_DEGREES)
+local NATIVE_FRACTION = SWEEP / math.pi
+
+local function Clamp(value, low, high)
+    return math.max(low, math.min(high, value))
+end
+
+function Satin.GetOuterRadius(inner, thickness)
+    local stride = Clamp(math.floor(thickness * MODERN_TEXTURE_REFERENCE_RADIUS / inner + .5),
+        1, MODERN_TEXTURE_MAX_WIDTH)
+    return inner * (1 + stride / MODERN_TEXTURE_REFERENCE_RADIUS), stride
+end
+
+local function EaseOut(t)
+    return 1 - (1 - t)^3
+end
+
+local function Lighten(color, amount)
+    return color[1] + (1 - color[1]) * amount,
+        color[2] + (1 - color[2]) * amount,
+        color[3] + (1 - color[3]) * amount
+end
+
+local function PlaceSlice(texture, parent, inner, outer, angleA, angleB)
+    if texture.satinInner == inner and texture.satinOuter == outer
+        and texture.satinStart == angleA and texture.satinEnd == angleB then return end
+    texture.satinInner, texture.satinOuter = inner, outer
+    texture.satinStart, texture.satinEnd = angleA, angleB
+    local angle = (angleA + angleB) / 2
+    local radius = (inner + outer) / 2
+    texture:ClearAllPoints()
+    texture:SetPoint('CENTER', parent, 'CENTER', math.sin(angle) * radius, math.cos(angle) * radius)
+    texture:SetSize(math.max(.01, 2 * radius * math.tan(math.abs(angleB - angleA) / 2)), outer - inner)
+    texture:SetRotation(-angle)
+end
+
+local function PlaceStrip(strip, parent, inner, outer, startAngle, sweep)
+    local angle = startAngle + sweep / 2
+    local radius = (inner + outer) / 2
+    strip:ClearAllPoints()
+    strip:SetPoint('CENTER', parent, 'CENTER', math.sin(angle) * radius, math.cos(angle) * radius)
+    strip:SetSize(math.max(.01, radius * math.abs(sweep)), outer - inner)
+    strip:SetRotation(-angle)
+end
+
+local function NewSlice(frame, layer, sublevel, textured)
+    local slice = frame:CreateTexture(nil, layer, nil, sublevel)
+    if slice.SetSnapToPixelGrid then slice:SetSnapToPixelGrid(false) end
+    if textured then
+        slice:SetTexture(STRIP)
+        slice:SetBlendMode('BLEND')
+    else
+        slice:SetColorTexture(1, 1, 1, 1)
+    end
+    slice:Hide()
+    return slice
+end
+
+local function SampleMotion(arc, now)
+    local motion = arc.motion
+    if not motion then return arc.target, 0 end
+    local elapsed = now - motion.started
+    local displayed = motion.from + (arc.target - motion.from)
+        * EaseOut(Clamp(elapsed / ADVANCE_SECONDS, 0, 1))
+    local energy = 1 - Clamp((elapsed - ADVANCE_SECONDS) / HIGHLIGHT_SECONDS, 0, 1)
+    if energy <= 0 then arc.motion = nil end
+    return displayed, energy
+end
+
+-- The key identifies the actual XP level or reputation band, independently of refreshes.
+function Satin.UpdateProgress(arc, state, now, animate)
+    local target = Clamp(state.fraction, 0, 1)
+    if not animate or arc.rangeKey ~= state.rangeKey or arc.target == nil or target < arc.target then
+        arc.motion = nil
+    elseif target > arc.target then
+        local displayed = SampleMotion(arc, now)
+        local gainFrom = arc.motion and arc.motion.gainFrom or displayed
+        arc.motion = {from = displayed, gainFrom = gainFrom, started = now}
+    end
+    arc.target, arc.rangeKey = target, state.rangeKey
+end
+
+function Satin.CreateArc(parent, kind, side, configureNative, positionNative)
+    local frame = CreateFrame('Frame', nil, parent)
+    frame:SetAllPoints(parent)
+    frame:EnableMouse(false)
+    local direction = side == 'Left' and 1 or -1
+    local arc = {frame = frame, kind = kind, startAngle = START_ANGLE, sweepAngle = direction * SWEEP,
+        gainSlices = {}, side = side, direction = direction}
+
+    local detail = CreateFrame('Frame', nil, frame)
+    detail:SetAllPoints(frame)
+    detail:EnableMouse(false)
+    arc.detail = detail
+    local startFade = detail:CreateTexture(nil, 'OVERLAY', nil, 0)
+    startFade:SetColorTexture(1, 1, 1, 1)
+    local left = side == 'Left'
+    local startBorder = detail:CreateTexture(nil, 'OVERLAY', nil, 0)
+    startFade:SetPoint(left and 'RIGHT' or 'LEFT', startBorder, left and 'LEFT' or 'RIGHT')
+    arc.startBorder = startBorder
+    arc.startFade = startFade
+    arc.cap = NewSlice(detail, 'OVERLAY', 2, false)
+
+    if kind == 'xp' then
+        arc.restedCap = NewSlice(detail, 'OVERLAY', 1, false)
+        arc.restedCap:SetVertexColor(.62, .84, 1, .90)
+    end
+
+    local function NativeLayer(name)
+        local bar = CreateFrame('StatusBar', nil, frame)
+        arc[name] = bar
+        local path = name == 'border' and ASSET .. 'Border' .. side .. '.tga' or ASSET .. '04' .. side .. '.tga'
+        return configureNative(bar, path, START_ANGLE, direction * math.pi, 0, BRONZE)
+    end
+    local ok, native = pcall(function()
+        return NativeLayer('track') and (kind ~= 'xp' or NativeLayer('reserve'))
+            and NativeLayer('fill') and NativeLayer('border')
+    end)
+    arc.native = ok and native
+    if not arc.native then
+        for _, name in ipairs({'track', 'reserve', 'fill', 'border'}) do
+            if arc[name] then arc[name]:Hide(); arc[name] = nil end
+        end
+        arc.slices, arc.rimSlices = {}, {}
+        for index = 1, SEGMENTS do
+            arc.slices[index] = NewSlice(frame, 'ARTWORK', 0, true)
+            arc.rimSlices[index] = NewSlice(detail, 'OVERLAY', 1, false)
+            arc.rimSlices[index]:SetVertexColor(unpack(BRONZE))
+        end
+    end
+
+    function arc:SetGeometry(width, height, thickness, offset)
+        local inner = math.max(1, math.min(width, height) / 2 + offset)
+        -- Select the nearest mask aspect ratio, then scale all layers to the same actual radius.
+        local outer, stride = Satin.GetOuterRadius(inner, thickness)
+        local strata, level = parent:GetFrameStrata(), parent:GetFrameLevel()
+        if self.inner == inner and self.outer == outer and self.strata == strata and self.level == level then return end
+        self.inner, self.outer, self.strata, self.level, self.thickness = inner, outer, strata, level, outer - inner
+        startBorder:ClearAllPoints()
+        startBorder:SetPoint(left and 'RIGHT' or 'LEFT', detail, 'CENTER', 0, -(inner + outer) / 2)
+        startBorder:SetSize(START_BORDER_WIDTH, outer - inner)
+        startFade:SetSize(START_FADE_WIDTH, outer - inner)
+        frame:SetFrameStrata(strata)
+        frame:SetFrameLevel(level + 1)
+        detail:SetFrameStrata(strata)
+        detail:SetFrameLevel(level + (self.native and 5 or 2))
+        if self.native then
+            local diameter = outer / MODERN_TEXTURE_OUTER_RATIO
+            local path = ASSET .. ('%02d%s.tga'):format(stride, side)
+            local function Place(bar, order)
+                if not bar then return end
+                if self.texturePath ~= path then
+                    configureNative(bar, path, START_ANGLE, direction * math.pi, 0, BRONZE)
+                end
+                positionNative(bar, frame, diameter, level + order)
+            end
+            Place(self.track, 2)
+            Place(self.reserve, 3)
+            Place(self.fill, 4)
+            positionNative(self.border, frame, diameter, level + 6)
+            self.border:SetStatusBarColor(unpack(BRONZE))
+            self.border:SetValue(NATIVE_FRACTION)
+            self.texturePath = path
+        else
+            local rimThickness = outer * MODERN_TEXTURE_RIM_WIDTH_RATIO / MODERN_TEXTURE_OUTER_RATIO
+            for index = 1, SEGMENTS do
+                local first = START_ANGLE + self.sweepAngle * (index - 1) / SEGMENTS
+                local last = START_ANGLE + self.sweepAngle * index / SEGMENTS
+                PlaceSlice(self.slices[index], frame, inner, outer, first, last)
+                PlaceSlice(self.rimSlices[index], detail, outer - rimThickness, outer, first, last)
+                self.slices[index]:Show()
+                self.rimSlices[index]:Show()
+            end
+            self.sliceRevision = nil
+        end
+    end
+
+    function arc:SetState(state, settings, now, fallbackTrack, reserveColor)
+        Satin.UpdateProgress(self, state, now, settings.animateGains ~= false)
+        local rested = (state.restedXP or 0) > 0
+        self.color = kind == 'xp' and (rested and RESTED_XP_COLOR or XP_COLOR) or state.color
+        local r, g, b = unpack(self.color)
+        r, g, b = r * START_FADE_BRIGHTNESS, g * START_FADE_BRIGHTNESS, b * START_FADE_BRIGHTNESS
+        startBorder:SetColorTexture(r, g, b, 1)
+        startFade:SetGradient('HORIZONTAL', CreateColor(r, g, b, left and 0 or 1),
+            CreateColor(r, g, b, left and 1 or 0))
+        self.trackColor = state.trackColor or fallbackTrack
+        self.reserveColor = reserveColor
+        self.reserveEnd = rested and state.restedEndProgress or 0
+        self.showCap = settings.showEndpoints ~= false
+        self.sliceRevision = nil
+        if self.native then
+            local track = self.trackColor
+            self.track:SetStatusBarColor(track[1], track[2], track[3], TRACK_OPACITY)
+            self.track:SetValue(NATIVE_FRACTION)
+            self.fill:SetStatusBarColor(unpack(self.color))
+            if self.reserve then self.reserve:SetStatusBarColor(unpack(self.reserveColor)) end
+        end
+        frame:Show()
+        return self:Advance(now)
+    end
+
+    function arc:Advance(now)
+        local progress, energy = SampleMotion(self, now)
+        self.displayed = progress
+        local reserve = self.reserveEnd or 0
+        if self.native then
+            self.fill:SetValue(progress * NATIVE_FRACTION)
+            self.fill:SetShown(progress > 0)
+            if self.reserve then
+                self.reserve:SetValue(reserve * NATIVE_FRACTION)
+                self.reserve:SetShown(reserve > progress)
+            end
+        else
+            local earned = math.floor(progress * SEGMENTS)
+            local rested = math.floor(reserve * SEGMENTS)
+            local signature = earned * (SEGMENTS + 1) + rested
+            if self.sliceRevision ~= signature then
+                self.sliceRevision = signature
+                for index, slice in ipairs(self.slices) do
+                    local color = index <= earned and self.color or (index <= rested and self.reserveColor or self.trackColor)
+                    slice:SetVertexColor(color[1], color[2], color[3], index > math.max(earned, rested) and TRACK_OPACITY or color[4] or 1)
+                end
+            end
+        end
+
+        local visible = 0
+        -- Each highlight slice is limited to the gain interval, including its two partial end slices.
+        local from = self.motion and self.motion.gainFrom or progress
+        if energy > 0 and progress > from then
+            local r, g, b = Lighten(self.color, HIGHLIGHT_LIGHTEN)
+            local first, last = math.floor(from * SEGMENTS) + 1, math.ceil(progress * SEGMENTS)
+            for index = first, last do
+                local a = math.max(from, (index - 1) / SEGMENTS)
+                local z = math.min(progress, index / SEGMENTS)
+                visible = visible + 1
+                local slice = self.gainSlices[visible]
+                if not slice then
+                    slice = NewSlice(detail, 'ARTWORK', 0, true)
+                    self.gainSlices[visible] = slice
+                end
+                PlaceSlice(slice, detail, self.inner + .10, self.outer - .10,
+                    START_ANGLE + self.sweepAngle * a, START_ANGLE + self.sweepAngle * z)
+                slice:SetVertexColor(r, g, b, energy * HIGHLIGHT_OPACITY)
+                slice:Show()
+            end
+        end
+        for index = visible + 1, self.visibleGainSlices or 0 do self.gainSlices[index]:Hide() end
+        self.visibleGainSlices = visible
+
+        if self.restedCap then
+            local showRested = self.showCap and reserve > self.target
+            self.restedCap:SetShown(showRested)
+            if showRested then
+                local radius = (self.inner + self.outer) / 2
+                local band = math.min(RESTED_CAP_WIDTH / radius, SWEEP * (reserve - progress))
+                local ending = START_ANGLE + self.sweepAngle * reserve
+                local inset = math.min(CAP_INSET, self.thickness * .2)
+                PlaceStrip(self.restedCap, detail, self.inner + inset, self.outer - inset,
+                    ending - direction * band, direction * band)
+            end
+        end
+
+        self.cap:SetShown(self.showCap and progress > 0)
+        if self.showCap and progress > 0 then
+            local radius = (self.inner + self.outer) / 2
+            local band = math.min(CAP_WIDTH / radius, SWEEP * progress)
+            local ending = START_ANGLE + self.sweepAngle * progress
+            local inset = math.min(CAP_INSET, self.thickness * .2)
+            PlaceStrip(self.cap, detail, self.inner + inset, self.outer - inset, ending - direction * band, direction * band)
+            local r, g, b = Lighten(self.color, CAP_LIGHTEN + CAP_GAIN_LIGHTEN * energy)
+            self.cap:SetVertexColor(r, g, b, CAP_OPACITY + (1 - CAP_OPACITY) * energy)
+        end
+        return self.motion ~= nil
+    end
+
+    function arc:Hide()
+        frame:Hide()
+        self.motion, self.rangeKey, self.target = nil, nil, nil
+        for index = 1, self.visibleGainSlices or 0 do self.gainSlices[index]:Hide() end
+        self.visibleGainSlices = 0
+        self.cap:Hide()
+        if self.restedCap then self.restedCap:Hide() end
+    end
+    frame:Hide()
+    return arc
+end
+
+local function Tick(frame)
+    local layout, now = frame.satinLayout, GetTime()
+    local running = false
+    for _, arc in ipairs(layout.arcs) do
+        if arc.motion and arc:Advance(now) then running = true end
+    end
+    if not running then frame:SetScript('OnUpdate', nil) end
+end
+
+function Satin.SyncAnimation(layout, running)
+    layout.frame.satinLayout = layout
+    layout.frame:SetScript('OnUpdate', running and Tick or nil)
+end
