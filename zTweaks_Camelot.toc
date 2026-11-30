@@ -2,8 +2,8 @@
 ## AllowLoadGameType: camelot
 ## Title: zTweaks
 ## Notes: Lightweight, modular quality-of-life improvements for the Blizzard UI.
-## Author: zTweaks
-## Version: 0.6.1
+## Author: ZythDr
+## Version: 0.6.2
 ## SavedVariables: zTweaksDB
 ## SavedVariablesPerCharacter: zTweaksCharDB
 ## Category: UI Improvements

@@ -1,8 +1,30 @@
 # zTweaks
 
-A standalone, modular quality-of-life addon for WoW Forever (Camelot,
-interface 16001). It has no EllesmereUI dependency and bundles LibEditMode for
-the FPS counter's Edit Mode handle.
+A standalone, modular quality-of-life addon for WoW Forever. It bundles
+LibEditMode for its Edit Mode mover integrations, including the FPS counter,
+Loot Rolls, Loot Feed and Loot Log.
+
+## Features at a glance
+
+- **Vendor List:** compact or relaxed rows, search, filters, stock details and
+  alternate-currency prices.
+- **Crafting:** skill-up difficulty colors and crafted-item icons in recipe lists.
+- **Edit Mode Tweaks:** move the native FPS counter and fade selected Blizzard
+  frames while they are idle.
+- **Cooldown Manager Bars:** compact Blizzard's tracked buff bars while keeping
+  their native appearance and ordering.
+- **Addon Compartment:** organize Blizzard and addon shortcuts in the native
+  minimap menu.
+- **Status Bars:** show XP and reputation as radial bars around the minimap.
+- **Loot Rolls:** replace default group-roll popups with configurable frames.
+- **Loot Feed:** show item, money, currency, Honor and reputation gains in a
+  separate feed.
+- **Loot Log:** review personal pickups and group-roll history across sessions.
+- **Waylaid Costs:** estimate crate material costs and search for crate or
+  Craftsman's Writ materials.
+- **Misc Tweaks:** toggle the CraftProfit summary from the crafting window.
+
+Detailed descriptions of the modules follow.
 
 ## Vendor List View
 
@@ -65,15 +87,13 @@ duration, sorts on secret values, reparents protected frames, or modifies the
 Cooldown Manager's saved layout. Edit Mode retains the original slot preview;
 disabling restores Blizzard's original grid arrangement.
 
-**Combat behavior:** WoW Forever reports the tracked-bar viewer and tested
-bar frames as unprotected. zTweaks now compacts those bars as buffs appear or
+**Combat behavior:** zTweaks compacts those bars as buffs appear or
 expire **during combat** as well as out of combat. Before moving a bar in
 combat, it checks protection on the viewer and every active visible bar;
 protected changes are deferred until `PLAYER_REGEN_ENABLED`. Frame positions
 are only written if they differ from the requested stack. Actual combat-time
-compatibility, Blizzard layout interaction, and taint still require in-game
-testing. If layout becomes unstable, disable this module to restore Blizzard's
-native arrangement after combat.
+compatibility depends on WoW Forever's UI behavior. If layout becomes unstable,
+disable this module to restore Blizzard's native arrangement after combat.
 
 ## Addon Compartment
 
@@ -137,11 +157,9 @@ The addon declares both `SavedVariables: zTweaksDB` and
 **Compatibility warning:** Forever's Addon Compartment is an internal Blizzard
 implementation, and this module currently filters its `registeredAddons` table
 in-place. It reuses original entry tables and callbacks and restores them on
-disable, but this is not a documented public filtering API. Test in the Forever
-client for taint, native count updates, click and tooltip fidelity, late addon
-registration and combat restrictions. If the Blizzard menu cannot be updated,
-zTweaks restores the full list and does not hide original shortcut buttons.
-The local Lua tests do not verify that in-game behavior.
+disable, but this is not a documented public filtering API. If the Blizzard
+menu cannot be updated, zTweaks restores the full list and does not hide
+original shortcut buttons.
 
 Layout inspiration:
 - EllesmereUI's vendor list, inspected as a reference without modifying it.
@@ -159,12 +177,42 @@ and the coordinate label adjusts to the thickness at the bottom of the ring.
 In Edit Mode, select **Minimap** to see the **zTweaks Status Bars** panel beneath
 the mover settings when the Status Bars module is enabled.
 
-To check Modern Satin in game, watch an XP gain and a reputation gain, then
-compare the two arcs near the top of the minimap at high progress. Check the
-bottom seam with both arcs available and with only one visible. Try a different
-minimap scale and ring thickness, then check the LFG eye, zoom buttons, and
-day/night indicator. Switch back to Classic Glow and toggle the rings off and on
-to check that animations and coordinate placement reset cleanly.
+## Waylaid Costs
+
+The optional Waylaid Costs module adds estimated prices beside Waylaid Supply
+crate requirements when price data is available. It can use TradeSkillMaster or
+Auctionator, choose a preferred source, and add search controls for finding the
+cheapest crate materials and Craftsman's Writ materials at the Auction House.
+
+## Loot Rolls
+
+The optional Loot Rolls module replaces Blizzard's group-roll popups with
+configurable roll frames for Need, Greed, Disenchant and Pass. Choose a visual
+style, size, width, growth direction and frame strata, and position the frames
+in Edit Mode. Per-item choices can be saved for later rolls. Blizzard still
+handles bind-on-pickup confirmations; disable other roll-frame replacements
+such as LootPop before enabling this module.
+
+## Loot Feed
+
+The optional Loot Feed shows item pickups, money, currency, Honor and reputation
+gains in a separate feed, leaving Blizzard's loot toasts unchanged. It supports
+two visual styles, left- or right-sided rows, quality filtering, adjustable
+duration and size, and Edit Mode positioning. Repeated item awards are combined
+and the feed can be previewed from its settings.
+
+## Loot Log
+
+The Loot Log adds zTweaks history to Blizzard's existing loot window, alongside
+the native group-roll history. It records personal item pickups and group-roll
+results, supports search and filters, and retains eligible records across
+sessions for a configurable period. Identical personal pickups can be grouped;
+group-roll records stay separate. History is saved per character.
+
+## Misc Tweaks
+
+When CraftProfit is installed, this module adds a button beside the crafting
+window's Create button to hide or show CraftProfit's summary panel.
 
 ## Structure
 
@@ -188,131 +236,21 @@ to check that animations and coordinate placement reset cleanly.
 - `Options.lua`: native Blizzard module subcategories and `/ztweaks` / `/zt`.
 - `zTweaks_Camelot.toc`: game manifest for WoW Forever.
 - `Media/`: textures used by the addon.
-- `dev/`: test runners, asset tools, and design notes. You can omit this folder from an in-game installation.
+- `dev/`: development tools and documentation; excluded from packaged releases.
 
 New features belong in separate files under `Modules/`, with their own settings
 and initialization registered through the addon namespace.
 
-## Validation
+## Commands
 
-Loot Rolls is **off by default**. After `/reload`, use `/zt loot` and enable
-**Loot Roll Frames** for real rolls. Disable LootPop's Need / Greed bars first
-(its feed and reminders can remain enabled). `/zt loot test` shows three dummy
-rolls even while the module is disabled; clicks only dismiss those previews.
-`/zt loot clear` removes previews without touching live rolls. Previews expire
-after about 20 seconds. Both `/zt` and `/ztweaks` open the zTweaks settings.
+Use `/zt` or `/ztweaks` to open settings. `/zt loot` opens Loot Rolls settings,
+`/zt feed` opens Loot Feed settings, and `/lh` or `/zt history` opens the Loot
+Log. Loot Roll and Loot Feed previews are available from their settings and
+Edit Mode controls.
 
-Use Edit Mode to move the Loot Rolls anchor and select its overlay for scale,
-width, growth direction, frame strata, a **Test mode** checkbox and a shortcut
-to its enable toggle. Frame strata defaults to High. Test mode shows the same
-looping dummy rolls that previously appeared automatically, even while the
-module is disabled; it turns off when Edit Mode closes or the mover is hidden.
-`/zt loot test` remains a separate, expiring preview; `/zt loot clear` does not
-remove Test mode previews or live rolls.
+## License
 
-The **zTweaks Movers** checkbox list docks beside the top right of the HUD Edit
-Mode window (or its left side when the right side has insufficient room).
-It controls Edit Mode visibility for Loot Feed, Loot Rolls, FPS Counter,
-Battle.net Toast and Shard Transfer Alert as those movers become available. Unchecking a row
-hides its handle and preview without disabling the gameplay feature or hiding
-actual notifications. Choices are remembered using the current zTweaks settings
-scope. The panel uses its own controls and does not modify Blizzard's checkbox
-registry or WIM's panel.
-Use the **zTweaks** button opposite the Layout dropdown to show or hide the
-list without changing any mover choices. The list's open/closed state is also
-remembered. Larger white labels and checkboxes sit inside a padded panel sized
-to its contents.
-The **zTweaks Options** button at the bottom closes Edit Mode and opens the
-main zTweaks settings page.
-
-Positions are saved per Edit Mode layout. The compact frames use Blizzard's
-loot-toast artwork: a beveled border tinted by item quality, a framed item
-icon, an inset name panel, native roll buttons and a recessed yellow timer.
-
-Loot Feed is **off by default**. Use `/zt feed` and enable it, or open its mover
-in Edit Mode to choose **Style 1 - RPG** or **Style 2 - Blizzard**, left/right
-layout, frame strata, scale, width, 1–10 visible rows, minimum item quality, a
-1–10 second display duration, growth direction, and **Test mode**. Frame strata
-defaults to Low. Style 1 uses a black
-gradient with no row border and a brightened quality-colored LootToast icon
-frame. Style 2 uses a dark fill inset inside a copper tooltip-style border,
-with the same brightened quality-colored icon frame. Both styles show a thin
-quality-colored timer line, fade in quickly and fade out over one second. The
-right layout mirrors the icon and text, reverses the gradient and timer line,
-and colors gold, silver and copper separately in money gains. Item names are a
-little smaller and quantity/details are larger for readability at reduced scale.
-
-The feed shows your normal, stacked, pushed, created, bonus-roll and roll-won
-item awards, plus gold, currency, Honor and reputation gains. Identical items
-merge by item ID whether visible or waiting in the queue. Their total updates,
-and the display timer resets; queued entries start their timer only when they
-become visible. Live loot keeps FIFO order and moves ahead of queued manual test
-samples when a slot opens. Feed Test mode repeatedly simulates the weapon,
-Linen Cloth, gold, Merchant's Favor, Honor and Stormwind reputation through the
-normal timer, queue and fade behavior. It stops when switched off, when Edit
-Mode closes, or when the mover is hidden. `/zt feed test` remains a separate
-one-shot sample and `/zt feed clear` removes that sample. Blizzard loot toasts
-remain unchanged, and the **Loot Feed** mover can be toggled in the zTweaks
-Movers panel.
-
-The zTweaks History view lives inside Blizzard's existing `/loot` window. While
-history tracking is enabled, `/loot` opens the combined History list by default;
-the **Loot Rolls** tab switches to Blizzard's original group-roll history. Open
-History directly with `/lh`, `/zt history`, the Loot History settings button,
-or by clicking a Loot Feed item. Click a row to expand its source, location,
-timestamp and, for group rolls, player choices and roll values. Compact controls
-filter all entries, personal loot or group rolls; filter by quality; and search
-item names and source information. Clearing zTweaks History leaves Blizzard's
-original Loot Rolls data untouched. Shift-clicking a feed item still inserts
-its link in chat.
-
-Tracking starts enabled and works with either loot display turned off. Poor and
-common personal items last for the current session. Uncommon+ personal items
-and all group-roll records are saved per character for seven days by default.
-Choose one, three, or seven days in **Settings → AddOns → zTweaks → Loot
-History**. The module setting scope follows your usual zTweaks profile; loot
-records themselves always remain character-specific.
-
-Loot Rolls offers three styles, selectable under `/zt loot` or in its Edit Mode
-popup. **Style 1 - Blizzard** is the existing default. **Style 2 - Compact**
-uses a quality-colored timer in a copper-tinted Blizzard tooltip-style frame;
-its item icon is taller than the bar and overlaps the bar's left edge. **Style
-3 - Minimal** keeps the icon, name and buttons above a long quality-colored
-timer with the same native border, without a full-panel background. All
-styles use a quality-tinted slice of the loot-toast frame around the item
-image. Styles reuse the same roll frames and countdowns; switching does not
-reset a roll or its choices. Item names, bind labels and roll counts use a
-slightly larger font with the game's thin outline.
-
-For live roll validation, test Need, Greed, Pass and eligible Disenchant;
-accept and decline a bind-on-pickup confirmation; check group counts/tooltips,
-two copies of the same drop, expiry, and `/reload` during a roll. Confirm that
-disabling the module restores default frames for pending rolls. The enabled
-module checks for stray native popups five times per second; the check stops
-when disabled. Automated checks cannot prove taint-free behavior in the game.
-
-From this directory: `lua dev/tests/run.lua .` (also runs with LuaJIT).
-The boundary checks cover row reuse, source indices after scrolling, buyback,
-alternate currencies, split-stack cancellation, search, filters, both layouts,
-event coalescing, crafting icons and border modes, FPS positioning and fallback,
-fade state transitions, and option controls. They cannot
-verify actual in-game art, secure UI behavior or Forever-specific tooltip data.
-
-The Addon Compartment boundary checks cover native registry filtering and
-restoration, Blizzard click callback preservation, synthetic LDB descriptors,
-minimap/clock visibility safeguards, late registration and hover refresh,
-TOC-based names, character-profile isolation, navigation shortcuts,
-pending/manual registrations, combat deferral, ordering, merging, bounded list
-panels and optional-library fallback.
-The Cooldown Manager Bars checks cover growth order, visibility compaction,
-Edit Mode behavior, live combat stacking, protected-frame deferral, redundant-position avoidance, disabled-state restoration, and no OnUpdate.
-Live Forever testing is still required for Blizzard's internal registry and
-actual dropdown display, taint, click and tooltip fidelity and late registrations.
-
-For the first in-game check, verify that Ctrl+R still toggles the native FPS
-counter, move it in Edit Mode, then test each fade toggle and the opacity slider
-both out of combat and in combat. Enable zTweaks with EllesmereUI and other
-merchant replacement addons disabled; test a large vendor, a limited-stock
-item, a stack purchase, a currency vendor, a recipe vendor, a class-restricted
-item and buyback. Try both vendor layouts and toggle the filters. Restart the
-game if the addon folder has not appeared in the addon list.
+zTweaks's original code is distributed under the MIT License in `LICENSE`.
+Bundled LibEditMode files are provided under their own terms in
+`Libs/LibEditMode/LICENSE.txt`. LibEditMode is by Adrian L Lange, and its
+upstream source is [available here](https://github.com/p3lim-wow/LibEditMode/commit/550a52e7a0a56649d962c3fa2ceccaf50c3c77ed).

@@ -734,7 +734,7 @@ function ns:InitializeOptions()
 
         local label = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightMedium')
         label:SetPoint('TOPLEFT', 16, y - 8)
-        label:SetText('Status Bar Thickness')
+        label:SetText('Bar Thickness')
         local slider = CreateFrame('Frame', 'zTweaksStatusBarThicknessSlider' .. suffix, panel, 'MinimalSliderWithSteppersTemplate')
         slider:SetSize(181, 32)
         slider:SetPoint('TOPLEFT', 152, y)
@@ -762,14 +762,83 @@ function ns:InitializeOptions()
     local dialog = EditModeSystemSettingsDialog
     if dialog and dialog.UpdateDialog and hooksecurefunc then
         local minimapOptions, refreshControls
+        local currentPlacement, positionFade
+        local function FadeMinimapStatusBarOptions()
+            if not minimapOptions.CreateAnimationGroup then return end
+            if not positionFade then
+                positionFade = minimapOptions:CreateAnimationGroup()
+                local alpha = positionFade:CreateAnimation('Alpha')
+                alpha:SetFromAlpha(0.65)
+                alpha:SetToAlpha(1)
+                alpha:SetDuration(0.14)
+                positionFade:SetScript('OnFinished', function()
+                    if minimapOptions then minimapOptions:SetAlpha(1) end
+                end)
+            end
+            positionFade:Stop()
+            minimapOptions:SetAlpha(1)
+            positionFade:Play()
+        end
+        local function PositionMinimapStatusBarOptions()
+            if not minimapOptions or not dialog.GetTop then return end
+
+            local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
+            local dialogLeft, dialogRight = dialog:GetLeft(), dialog:GetRight()
+            local dialogTop, dialogBottom = dialog:GetTop(), dialog:GetBottom()
+            local panelWidth, panelHeight = minimapOptions:GetWidth(), minimapOptions:GetHeight()
+            if not (screenWidth and screenHeight and dialogLeft and dialogRight and dialogTop
+                and dialogBottom and panelWidth and panelHeight) then return end
+
+            local gap = 8
+            local placeBelow = dialogBottom - gap >= panelHeight
+            local placeAbove = screenHeight - dialogTop - gap >= panelHeight
+            local sideTopFits = dialogTop >= panelHeight
+            local sideBottomFits = screenHeight - dialogBottom >= panelHeight
+            local placeRight = screenWidth - dialogRight - gap >= panelWidth
+                and (sideTopFits or sideBottomFits)
+            local placeLeft = dialogLeft - gap >= panelWidth and (sideTopFits or sideBottomFits)
+            local placement = placeBelow and 'below'
+                or placeAbove and 'above'
+                or placeRight and (sideTopFits and 'right-top' or 'right-bottom')
+                or placeLeft and (sideTopFits and 'left-top' or 'left-bottom')
+                or 'clamped'
+            local placementChanged = currentPlacement ~= nil and currentPlacement ~= placement
+            currentPlacement = placement
+
+            minimapOptions:ClearAllPoints()
+            if placeBelow then
+                minimapOptions:SetPoint('TOPLEFT', dialog, 'BOTTOMLEFT', 0, -gap)
+            elseif placeAbove then
+                minimapOptions:SetPoint('BOTTOMLEFT', dialog, 'TOPLEFT', 0, gap)
+            elseif placeRight then
+                if sideTopFits then
+                    minimapOptions:SetPoint('TOPLEFT', dialog, 'TOPRIGHT', gap, 0)
+                else
+                    minimapOptions:SetPoint('BOTTOMLEFT', dialog, 'BOTTOMRIGHT', gap, 0)
+                end
+            elseif placeLeft then
+                if sideTopFits then
+                    minimapOptions:SetPoint('TOPRIGHT', dialog, 'TOPLEFT', -gap, 0)
+                else
+                    minimapOptions:SetPoint('BOTTOMRIGHT', dialog, 'BOTTOMLEFT', -gap, 0)
+                end
+            else
+                -- If the native panel is boxed in, keep the child on-screen and
+                -- re-evaluate its position whenever Blizzard updates the dialog.
+                local left = math.max(0, math.min(dialogLeft, screenWidth - panelWidth))
+                local bottom = math.max(0, math.min(dialogBottom - gap - panelHeight,
+                    screenHeight - panelHeight))
+                minimapOptions:SetPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', left, bottom)
+            end
+            if placementChanged then FadeMinimapStatusBarOptions() end
+        end
         local function UpdateMinimapStatusBars(setting)
             local show = MinimapCluster and dialog.attachedToSystem == MinimapCluster
                 and ns:GetSettings('statusBars').enabled
             if show and not minimapOptions then
                 minimapOptions = CreateFrame('Frame', 'zTweaksMinimapStatusBarOptions', dialog)
                 minimapOptions.ignoreInLayout = true
-                minimapOptions:SetPoint('TOPLEFT', dialog, 'BOTTOMLEFT', 0, -8)
-                minimapOptions:SetPoint('TOPRIGHT', dialog, 'BOTTOMRIGHT', 0, -8)
+                minimapOptions:SetWidth(dialog:GetWidth())
                 minimapOptions:SetFrameStrata(dialog:GetFrameStrata())
                 minimapOptions:SetFrameLevel(dialog:GetFrameLevel() + 10)
                 minimapOptions:EnableMouse(true)
@@ -780,11 +849,22 @@ function ns:InitializeOptions()
                 title:SetText('zTweaks Status Bars')
                 refreshControls = AddStatusBarControls(minimapOptions, true)
             end
-            if minimapOptions then minimapOptions:SetShown(not not show) end
-            if show and setting == 'radialEnabled' then refreshControls() end
+            if minimapOptions then
+                minimapOptions:SetShown(not not show)
+                if show then PositionMinimapStatusBarOptions() end
+            end
+            if show and setting == 'radialEnabled' then
+                refreshControls()
+                PositionMinimapStatusBarOptions()
+            end
         end
         hooksecurefunc(dialog, 'UpdateDialog', UpdateMinimapStatusBars)
         dialog:HookScript('OnShow', UpdateMinimapStatusBars)
+        dialog:HookScript('OnDragStop', PositionMinimapStatusBarOptions)
+        dialog:HookScript('OnSizeChanged', function()
+            if minimapOptions then minimapOptions:SetWidth(dialog:GetWidth()) end
+            PositionMinimapStatusBarOptions()
+        end)
         dialog:HookScript('OnHide', function()
             if minimapOptions then minimapOptions:Hide() end
         end)
