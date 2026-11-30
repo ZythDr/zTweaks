@@ -1,0 +1,33 @@
+## Interface: 16001
+## AllowLoadGameType: camelot
+## Title: zTweaks
+## Notes: Lightweight, modular quality-of-life improvements for the Blizzard UI.
+## Author: zTweaks
+## Version: 0.6.1
+## SavedVariables: zTweaksDB
+## SavedVariablesPerCharacter: zTweaksCharDB
+## Category: UI Improvements
+
+Core.lua
+Libs\LibEditMode\namespaced.lua
+Libs\LibEditMode\embed.xml
+Modules\EditModeVisibility.lua
+Modules\VendorFilters.lua
+Modules\VendorList.lua
+Modules\MiscTweaks.lua
+Modules\Crafting.lua
+Modules\EditModeTweaks.lua
+Modules\StatusBarSatin.lua
+Modules\StatusBars.lua
+Modules\CooldownBars.lua
+Modules\LootRollStyles.lua
+Modules\LootRolls.lua
+Modules\LootFeedStyles.lua
+Modules\LootFeed.lua
+Modules\LootHistory.lua
+Modules\LootHistoryWindow.lua
+Modules\AddonCompartment.lua
+Modules\AddonCompartmentOptions.lua
+Modules\WaylaidMaterials.lua
+Modules\WaylaidCosts.lua
+Options.lua

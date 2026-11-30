@@ -1,0 +1,7 @@
+package-as: zTweaks
+
+ignore:
+  - .gitignore
+  - .pkgmeta
+  - README.md
+  - dev

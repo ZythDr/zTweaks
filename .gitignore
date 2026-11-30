@@ -1,0 +1,6 @@
+# Local editor and packaging output
+.DS_Store
+*.swp
+*.swo
+*.zip
+.release/
