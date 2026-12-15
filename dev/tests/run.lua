@@ -44,6 +44,8 @@ function methods:SetWidth(w) self.width=w end
 function methods:SetHeight(h) self.height=h end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
+function methods:GetLeft() return self.left end
+function methods:GetTop() return self.top end
 function methods:GetEffectiveScale() return self.effectiveScale or 1 end
 function methods:SetPoint(...) self.points[#self.points+1]={...} end
 function methods:GetNumPoints() return #self.points end
@@ -171,7 +173,10 @@ function methods:StartMoving() self.moving=true end
 function methods:StopMovingOrSizing() self.moving=false end
 function methods:SetClampedToScreen(v) self.clamped=v end
 function methods:SetColorTexture(...) self.color={...} end
-function methods:SetGradient(...) self.gradient={...} end
+function methods:SetGradient(orientation,bottom,top)
+    self.gradient={orientation,{r=bottom.r,g=bottom.g,b=bottom.b,a=bottom.a},
+        {r=top.r,g=top.g,b=top.b,a=top.a}}
+end
 function methods:SetBlendMode(value) self.blendMode=value end
 function methods:SetStatusBarTexture(v) self.statusBarTexture=v;if self.statusBarTextureObject then self.statusBarTextureObject:SetTexture(v) end end
 function methods:SetRenderMode(v) self.renderMode=v end
@@ -253,7 +258,8 @@ function methods:IsMouseOver(offsetTop,offsetBottom,offsetLeft,offsetRight)
 end
 for _,m in ipairs({'SetFontObject','SetAutoFocus','SetCursorPosition','SetMaxLines','SetWordWrap','SetJustifyH','SetJustifyV','SetDesaturated','EnableMouseWheel'}) do methods[m]=function() end end
 function methods:RegisterForDrag(...) self.dragButtons={...} end
-function CreateColor(r,g,b,a) return {r=r,g=g,b=b,a=a} end
+local function SetColorRGBA(color,r,g,b,a) color.r,color.g,color.b,color.a=r,g,b,a end
+function CreateColor(r,g,b,a) return {r=r,g=g,b=b,a=a,SetRGBA=SetColorRGBA} end
 Enum={StatusBarRenderMode={Linear=0,Radial=1}}
 function CreateFrame(kind,name,parent,template)
     local f=frame(name,parent)
@@ -277,6 +283,8 @@ function CreateFrame(kind,name,parent,template)
     if template=='MerchantItemTemplate' then
         f.Name=frame(name..'Name',f);f.Name:SetSize(100,16);f.Name:SetFont('Fonts\\FRIZQT__.TTF',12);f.SlotTexture=frame(name..'SlotTexture',f)
         f.ItemButton=frame(name..'ItemButton',f);f.ItemButton:SetSize(32,32)
+        f.ItemButton:SetScript('OnEnter',MerchantItemButton_OnEnter)
+        f.ItemButton.UpdateTooltip=MerchantItemButton_OnEnter
         f.ItemButton.IconQuestTexture=frame(nil,f.ItemButton);f.ItemButton.IconQuestTexture:SetSize(32,32);f.ItemButton.IconQuestTexture:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',0,0)
         f.ItemButton.Icon=frame(nil,f.ItemButton);f.ItemButton.Icon:SetSize(30,30);f.ItemButton.Icon:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',1,-1);f.ItemButton.Icon:SetPoint('BOTTOMRIGHT',f.ItemButton,'BOTTOMRIGHT',-1,1)
         f.ItemButton.IconBorder=frame(nil,f.ItemButton);f.ItemButton.IconBorder:SetSize(36,36);f.ItemButton.IconBorder:SetPoint('CENTER',f.ItemButton,'CENTER')
@@ -496,9 +504,15 @@ for _,n in ipairs({'MerchantPrevPageButton','MerchantNextPageButton','MerchantPa
 function MerchantFrame_Update() MerchantPageText:Show();runHooks('MerchantFrame_Update') end
 StackSplitFrame=frame('StackSplitFrame');StackSplitFrame:Hide()
 GameTooltip=frame('GameTooltip');function GameTooltip:IsOwned(f) return self.owner==f end
-function GameTooltip:SetOwner(owner,anchor) self.owner=owner;self.anchor=anchor;self.lines={} end
+function GameTooltip:GetOwner() return self.owner end
+function GameTooltip:SetOwner(owner,anchor)
+    self.owner=owner;self.anchor=anchor;self.lines={};self.title=nil;self:ClearAllPoints()
+    if anchor=='ANCHOR_RIGHT' then self:SetPoint('LEFT',owner,'RIGHT',0,0) end
+end
 function GameTooltip:SetText(text) self.title=text end
 function GameTooltip:AddLine(text) self.lines[#self.lines+1]=text end
+function GameTooltip:SetMerchantItem(id) self.merchantItem=id;self:SetText('Merchant item '..id);self:AddLine('Native merchant details '..id) end
+function GameTooltip:SetBuybackItem(id) self.buybackItem=id;self:SetText('Buyback item '..id);self:AddLine('Native buyback details '..id) end
 function GameTooltip:Show() self.shown=true end
 function GameTooltip:Hide() self.shown=false end
 function GameTooltip_Hide() GameTooltip:Hide() end
@@ -536,7 +550,19 @@ local clicks={}
 function IsModifiedClick() return false end
 function MerchantItemButton_OnClick(b,mouse) clicks[#clicks+1]={b:GetID(),MerchantFrame.selectedTab,mouse} end
 function MerchantItemButton_OnModifiedClick(b,mouse) MerchantItemButton_OnClick(b,mouse) end
-function MerchantItemButton_OnEnter(b) GameTooltip.owner=b end
+function GameTooltip_ShowCompareItem(tooltip) tooltip.compareCount=(tooltip.compareCount or 0)+1 end
+function MerchantItemButton_OnEnter(b)
+    GameTooltip:SetOwner(b,'ANCHOR_RIGHT')
+    if MerchantFrame.selectedTab==1 then
+        GameTooltip:SetMerchantItem(b:GetID())
+        GameTooltip_ShowCompareItem(GameTooltip)
+        MerchantFrame.itemHover=b:GetID()
+    else
+        GameTooltip:SetBuybackItem(b:GetID())
+    end
+    GameTooltip:Show()
+    if MerchantFrame.footer and MerchantFrame.footer.Refresh then MerchantFrame.footer:Refresh() end
+end
 local settingsCategories={}
 local function settingsCategory(frame,name,parent)
     local category={frame=frame,name=name,parent=parent,id=name}
@@ -766,8 +792,8 @@ test('lootHistoryWorksWithFeedOffAndOpensFromBothCommands',function()
     eq(history:GetVisibleRecords('personal',-1,'test')[1].name,'Test Blade')
     local historyTab,rollsTab,sourceMenu,qualityMenu
     for _,child in ipairs(GroupLootHistoryFrame.children) do
-        if child.text=='History' then historyTab=child end
-        if child.text=='Loot Rolls' then rollsTab=child end
+        if child.tooltipText=='Loot Log - zTweaks' then historyTab=child end
+        if child.tooltipText=='Loot Rolls - Blizzard' then rollsTab=child end
         if child.menuGenerator then
             if child.width==110 and not sourceMenu then sourceMenu=child else qualityMenu=child end
         end
@@ -2822,51 +2848,302 @@ test('merchant list viewport uses the requested expanded offset',function()
 end)
 test('compact list places the price beside a single-line item name',function()
     local row=v.rows[1];eq(row:GetHeight(),24);eq(row.Name.points[1][1],'LEFT');eq(row.Name.points[2][2],_G[row:GetName()..'MoneyFrame']);eq(row.ItemButton.Count:IsShown(),false)
-    eq(row.ItemButton:GetWidth(),v.iconSize,'merchant item button uses the displayed icon dimensions directly')
-    eq(row.ItemButton:GetHeight(),v.iconSize,'merchant item button height matches its displayed icon')
+    local displayedIconSize=v.iconSize-2
+    eq(row.ItemButton:GetWidth(),displayedIconSize,'the icon has a small inset within its reserved row space')
+    eq(row.ItemButton:GetHeight(),displayedIconSize,'the icon height leaves subtle top and bottom padding')
     eq(row.ItemButton.scale or 1,1,'the item button does not add a child scale transform')
-    near(row.ItemButton.Icon:GetWidth(),v.iconSize * 30 / 32,'icon artwork preserves its original inset proportion')
-    near(row.ItemButton.IconQuestTexture:GetWidth(),v.iconSize,'quest overlay follows the resized icon')
-    near(row.ItemButton.IconBorder:GetWidth(),36 * v.iconSize / 32,'quality border follows the resized icon')
-    near(row.ItemButton:GetNormalTexture():GetWidth(),64 * v.iconSize / 32,'native button artwork preserves its proportions')
-    near(row.ItemButton.Cooldown:GetWidth(),v.iconSize,'nested button frames follow the resized icon')
-    near(row.ItemButton.Cooldown.Overlay:GetWidth(),12 * v.iconSize / 32,'nested button artwork keeps its scale')
+    near(row.ItemButton.Icon:GetWidth(),displayedIconSize * 30 / 32,'icon artwork preserves its original inset proportion')
+    local left,right,top,bottom=row.ItemButton.Icon:GetTexCoord()
+    near(left,1/64,'cropping removes one pixel of baked icon edging')
+    near(right,63/64,'cropping keeps the icon centered horizontally')
+    near(top,1/64,'cropping removes one pixel of baked icon edging')
+    near(bottom,63/64,'cropping keeps the icon centered vertically')
+    near(row.ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'quest overlay follows the resized icon')
+    near(row.ItemButton.IconBorder:GetWidth(),36 * displayedIconSize / 32,'quality border follows the resized icon')
+    near(row.ItemButton:GetNormalTexture():GetWidth(),64 * displayedIconSize / 32,'native button artwork preserves its proportions')
+    near(row.ItemButton.Cooldown:GetWidth(),displayedIconSize,'nested button frames follow the resized icon')
+    near(row.ItemButton.Cooldown.Overlay:GetWidth(),12 * displayedIconSize / 32,'nested button artwork keeps its scale')
+end)
+test('vendor item tooltips retain configured row anchors during native refreshes',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldTooltipPoint,oldRowPoint=settings.tooltipAnchorPoint,settings.tooltipRelativePoint
+    local oldTab=MerchantFrame.selectedTab
+    local row=v.rows[1]
+    local button=row.ItemButton
+    local function CheckAnchor(tooltipPoint,rowPoint,x,y,label)
+        local actualPoint,relative,actualRowPoint,actualX,actualY=GameTooltip:GetPoint(1)
+        eq(actualPoint,tooltipPoint,label..' tooltip point')
+        eq(relative,row,label..' uses the complete vendor row')
+        eq(actualRowPoint,rowPoint,label..' row point')
+        near(actualX,x,label..' horizontal gap')
+        near(actualY,y,label..' vertical gap')
+        eq(GameTooltip:GetOwner(),button,label..' retains the native item button as tooltip owner')
+    end
+
+    settings.tooltipAnchorPoint='TOPLEFT'
+    settings.tooltipRelativePoint='TOPRIGHT'
+    button.scripts.OnEnter(button)
+    CheckAnchor('TOPLEFT','TOPRIGHT',5,0,'icon hover')
+    local itemID=button:GetID()
+    eq(GameTooltip.merchantItem,itemID,'native merchant tooltip contents are populated')
+    local nativeContent=GameTooltip.lines[1]
+    local compareCount=GameTooltip.compareCount
+    button:UpdateTooltip()
+    CheckAnchor('TOPLEFT','TOPRIGHT',5,0,'first native refresh')
+    eq(GameTooltip.lines[1],nativeContent,'native tooltip content survives reanchoring')
+    eq(GameTooltip.compareCount,compareCount+1,'native item comparisons are refreshed')
+    button:UpdateTooltip()
+    CheckAnchor('TOPLEFT','TOPRIGHT',5,0,'repeated native refresh')
+
+    row.BuyArea.scripts.OnEnter(row.BuyArea)
+    CheckAnchor('TOPLEFT','TOPRIGHT',5,0,'name and price hover')
+
+    settings.tooltipAnchorPoint='TOPRIGHT'
+    settings.tooltipRelativePoint='TOPLEFT'
+    button:UpdateTooltip()
+    CheckAnchor('TOPRIGHT','TOPLEFT',-5,0,'opposite horizontal anchors')
+
+    settings.tooltipAnchorPoint='BOTTOMRIGHT'
+    settings.tooltipRelativePoint='TOPRIGHT'
+    button:UpdateTooltip()
+    CheckAnchor('BOTTOMRIGHT','TOPRIGHT',0,5,'above-row vertical anchors')
+
+    settings.tooltipAnchorPoint='TOPLEFT'
+    settings.tooltipRelativePoint='BOTTOMLEFT'
+    button:UpdateTooltip()
+    CheckAnchor('TOPLEFT','BOTTOMLEFT',0,-5,'below-row vertical anchors')
+
+    local anchors={'TOPLEFT','TOP','TOPRIGHT','LEFT','CENTER','RIGHT','BOTTOMLEFT','BOTTOM','BOTTOMRIGHT'}
+    local function AxisEdge(point, first, second)
+        if point == first or point:find(first,1,true) then return first end
+        if point == second or point:find(second,1,true) then return second end
+    end
+    local function ExpectedGap(tooltipPoint,rowPoint,first,second,positive,negative)
+        local tooltipEdge=AxisEdge(tooltipPoint,first,second)
+        local rowEdge=AxisEdge(rowPoint,first,second)
+        if tooltipEdge==first and rowEdge==second then return positive end
+        if tooltipEdge==second and rowEdge==first then return negative end
+        return 0
+    end
+    for _,tooltipPoint in ipairs(anchors) do
+        for _,rowPoint in ipairs(anchors) do
+            settings.tooltipAnchorPoint,settings.tooltipRelativePoint=tooltipPoint,rowPoint
+            button:UpdateTooltip()
+            CheckAnchor(tooltipPoint,rowPoint,
+                ExpectedGap(tooltipPoint,rowPoint,'LEFT','RIGHT',5,-5),
+                ExpectedGap(tooltipPoint,rowPoint,'BOTTOM','TOP',5,-5),
+                'all anchor combinations '..tooltipPoint..' to '..rowPoint)
+        end
+    end
+
+    settings.tooltipAnchorPoint='TOPLEFT'
+    settings.tooltipRelativePoint='TOPRIGHT'
+    MerchantFrame.selectedTab=2
+    button:UpdateTooltip()
+    CheckAnchor('TOPLEFT','TOPRIGHT',5,0,'Buyback item hover')
+    eq(GameTooltip.buybackItem,button:GetID(),'native Buyback details remain populated')
+    MerchantFrame.selectedTab=oldTab
+
+    row.FavoriteStar.scripts.OnEnter(row.FavoriteStar)
+    eq(GameTooltip:GetOwner(),row.FavoriteStar,'favorite tooltip keeps its own owner')
+    eq(GameTooltip.anchor,'ANCHOR_RIGHT','favorite tooltip keeps its native anchor mode')
+    row.Quantity:SetEnabled(true)
+    row.Quantity.scripts.OnEnter(row.Quantity)
+    eq(GameTooltip:GetOwner(),row.Quantity,'quantity tooltip keeps its own owner')
+    eq(GameTooltip.anchor,'ANCHOR_RIGHT','quantity tooltip keeps its native anchor mode')
+
+    row:Show()
+    button.scripts.OnEnter(button)
+    row:Hide()
+    button:UpdateTooltip()
+    eq(GameTooltip:IsShown(),false,'a hidden pooled row cannot reopen a stale item tooltip')
+
+    row:Show()
+    button.scripts.OnEnter(button)
+    local oldIdentity=row.identity
+    row.identity='stale-item-identity'
+    button:UpdateTooltip()
+    eq(GameTooltip:IsShown(),false,'a rebound row cannot refresh the previous item tooltip')
+    row.identity=oldIdentity
+
+    local oldActive=v.active
+    v.active=false
+    button:UpdateTooltip()
+    eq(GameTooltip:IsShown(),false,'a stopped Vendor List cannot refresh a pooled row tooltip')
+    v.active=oldActive
+
+    local oldTooltipBounds={GetLeft=GameTooltip.GetLeft,GetRight=GameTooltip.GetRight,
+        GetTop=GameTooltip.GetTop,GetBottom=GameTooltip.GetBottom}
+    local oldGeometry={rowLeft=row.left,rowTop=row.top,rowWidth=row.width,rowHeight=row.height,
+        tooltipWidth=GameTooltip.width,tooltipHeight=GameTooltip.height,
+        uiLeft=UIParent.left,uiTop=UIParent.top}
+    local pointX={LEFT=0,CENTER=.5,RIGHT=1}
+    local pointY={TOP=0,CENTER=.5,BOTTOM=1}
+    local function MockTooltipBounds(self)
+        local point,relative,rowPoint,x,y=self:GetPoint(1)
+        local pointXFactor=pointX[point:find('LEFT') and 'LEFT' or point:find('RIGHT') and 'RIGHT' or 'CENTER']
+        local pointYFactor=pointY[point:find('TOP') and 'TOP' or point:find('BOTTOM') and 'BOTTOM' or 'CENTER']
+        local rowXFactor=pointX[rowPoint:find('LEFT') and 'LEFT' or rowPoint:find('RIGHT') and 'RIGHT' or 'CENTER']
+        local rowYFactor=pointY[rowPoint:find('TOP') and 'TOP' or rowPoint:find('BOTTOM') and 'BOTTOM' or 'CENTER']
+        local left=(relative.left or 0)+(relative.width or 0)*rowXFactor+(x or 0)-self.width*pointXFactor
+        local top=(relative.top or 0)-(relative.height or 0)*rowYFactor+(y or 0)+self.height*pointYFactor
+        return left,top
+    end
+    GameTooltip.GetLeft=function(self) local left=MockTooltipBounds(self);return left end
+    GameTooltip.GetRight=function(self) local left=MockTooltipBounds(self);return left+self.width end
+    GameTooltip.GetTop=function(self) local _,top=MockTooltipBounds(self);return top end
+    GameTooltip.GetBottom=function(self) local _,top=MockTooltipBounds(self);return top-self.height end
+    row.left,row.top,row.width,row.height=1700,500,200,24
+    GameTooltip.width,GameTooltip.height=280,120
+    UIParent.left,UIParent.top=0,1080
+    settings.tooltipAnchorPoint,settings.tooltipRelativePoint='TOPLEFT','TOPRIGHT'
+    button:UpdateTooltip()
+    local left,right=GameTooltip:GetLeft(),GameTooltip:GetRight()
+    assert(left>=4 and right<=1916,'screen-edge adjustment keeps the item tooltip accessible')
+    local screenPoint,screenRelative,screenRowPoint=GameTooltip:GetPoint(1)
+    eq(screenPoint,'TOPLEFT','screen-edge adjustment retains the configured tooltip corner')
+    eq(screenRelative,row,'screen-edge adjustment stays relative to the complete row')
+    eq(screenRowPoint,'TOPRIGHT','screen-edge adjustment retains the configured row corner')
+    eq(GameTooltip:GetOwner(),button,'screen-edge adjustment retains the native tooltip owner')
+    GameTooltip.GetLeft,GameTooltip.GetRight=oldTooltipBounds.GetLeft,oldTooltipBounds.GetRight
+    GameTooltip.GetTop,GameTooltip.GetBottom=oldTooltipBounds.GetTop,oldTooltipBounds.GetBottom
+    row.left,row.top,row.width,row.height=oldGeometry.rowLeft,oldGeometry.rowTop,oldGeometry.rowWidth,oldGeometry.rowHeight
+    GameTooltip.width,GameTooltip.height=oldGeometry.tooltipWidth,oldGeometry.tooltipHeight
+    UIParent.left,UIParent.top=oldGeometry.uiLeft,oldGeometry.uiTop
+
+    local proxy=v:CreateRow(#v.rows+1,v.child,true)
+    eq(proxy.ItemButton.zTweaksVendorTooltipWrapped,nil,'animation proxies do not install tooltip customization')
+    proxy:Hide()
+    row:Show()
+    settings.tooltipAnchorPoint,settings.tooltipRelativePoint=oldTooltipPoint,oldRowPoint
+    v:Refresh(true)
+end)
+test('vendor hover ownership follows the viewport and clears stale rows',function()
+    local first,second=v.rows[1],v.rows[2]
+    local oldScrollMouseOver=v.scroll.mouseOver
+    local oldFirstMouseOver,oldSecondMouseOver=first.mouseOver,second.mouseOver
+    v.scroll.mouseOver=true
+    first.mouseOver=true;second.mouseOver=false
+    first.scripts.OnEnter(first)
+    eq(first.BuyAreaHighlight:IsShown(),true,'the first row is highlighted while hovered inside the viewport')
+    second.mouseOver=true;first.mouseOver=false
+    second.scripts.OnEnter(second)
+    eq(first.BuyAreaHighlight:IsShown(),false,'entering another row clears the previous highlight')
+    eq(second.BuyAreaHighlight:IsShown(),true,'the newly hovered row owns the highlight')
+
+    v.scroll.mouseOver=false
+    second.mouseOver=true
+    v.scroll.scripts.OnLeave(v.scroll)
+    eq(second.BuyAreaHighlight:IsShown(),false,'leaving the viewport clears a clipped row highlight')
+    eq(v.hoveredRow,nil,'the stale partial-row hover owner is released')
+
+    v.scroll.mouseOver=true
+    first.mouseOver=true
+    first.scripts.OnEnter(first)
+    first:Hide()
+    eq(v.hoveredRow,nil,'hiding a hovered pooled row releases ownership')
+    eq(first.BuyAreaHighlight:IsShown(),false,'a hidden row loses its hover artwork')
+    first:Show()
+
+    first.mouseOver=true
+    first.scripts.OnEnter(first)
+    v:RenderEntry(first,v.visibleEntries[2],first.displayIndex)
+    eq(v.hoveredRow,nil,'rebinding a hovered row releases ownership')
+    eq(first.BuyAreaHighlight:IsShown(),false,'a rebound row loses its old hover artwork')
+    v:Refresh(true)
+
+    first=v.rows[1]
+    first.mouseOver=true
+    first.scripts.OnEnter(first)
+    v:ApplyFilters(false)
+    eq(v.hoveredRow,nil,'filter/layout refresh releases hover ownership')
+    eq(first.BuyAreaHighlight:IsShown(),false,'filter/layout refresh clears stale artwork')
+    v:Refresh(true)
+    first.mouseOver,second.mouseOver,v.scroll.mouseOver=oldFirstMouseOver,oldSecondMouseOver,oldScrollMouseOver
 end)
 test('vendor hover highlight covers the row background and resets when rows are reused',function()
     local row=v.rows[1]
     local oldHeight=v.rowHeight
     local oldFavorites=zTweaksCharDB.vendorFavorites
     local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldScrollMouseOver=v.scroll.mouseOver
     local oldUsability={}
     for _,entry in ipairs(v.entries) do oldUsability[entry]=entry.info.isUsable end
     local highlight=row.BuyAreaHighlight
+    local card=row.StatusArtwork
+    eq(card:GetParent(),row,'native idle artwork is reused on the real row')
+    eq(card:GetAtlas(),'friends-card-disabled')
+    eq(card.atlasUseSize,false,'native atlas dimensions do not override configurable row sizing')
+    eq(card.blendMode,'BLEND')
+    near(card:GetAlpha(),1.0,'the dark native card artwork uses full texture opacity')
+    eq(card.rotation,0,'the native card art remains horizontal')
+    local mask=row.StatusMask
+    eq(mask:GetAtlas(),'friends-card-disabled','the mask uses the angled card atlas')
+    eq(mask.allPoints,card,'the mask follows the inset card bounds')
+    eq(card.masks,nil,'the idle atlas supplies its own corner alpha')
+    for _,layer in ipairs({row.StatusBackground,row.ItemTint}) do
+        eq(layer:GetAtlas(),nil,'semantic colors are independent of the dark idle RGB')
+        eq(layer.blendMode,'BLEND')
+        eq(layer.allPoints,card)
+        eq(#layer.masks,1)
+        eq(layer.masks[1],mask,'semantic layers share one mask per row')
+    end
+    eq(card:GetNumPoints(),2,'card artwork uses row-relative bounds rather than a fixed size')
+    local point,relative,relativePoint,x,y=card:GetPoint(1)
+    eq(point,'TOPLEFT');eq(relative,row);eq(relativePoint,'TOPLEFT');eq(x,0);eq(y,-1)
+    point,relative,relativePoint,x,y=card:GetPoint(2)
+    eq(point,'BOTTOMRIGHT');eq(relative,row);eq(relativePoint,'BOTTOMRIGHT');eq(x,0);eq(y,1)
     eq(highlight:GetParent(),row,'hover highlight is layered with the full row background')
     eq(highlight.drawLayer,'BACKGROUND')
     eq(highlight.drawSubLevel,2,'hover overlay draws above static and animated item tints')
-    eq(highlight.allPoints,row.StatusBackground,'hover coverage exactly matches the row background')
-    near(highlight.color[1],1);near(highlight.color[2],1);near(highlight.color[3],1)
-    near(highlight.color[4],0.08,'the existing subtle white hover opacity is retained')
+    eq(highlight:GetAtlas(),'friends-card-selected')
+    eq(highlight.atlasUseSize,false,'hover art follows row bounds instead of native dimensions')
+    eq(highlight.blendMode,'ADD')
+    near(highlight:GetAlpha(),0.90,'the native golden hover artwork uses the specified opacity')
+    eq(highlight.allPoints,card,'idle and hover artwork share identical inset bounds')
+    eq(highlight.color,nil,'the obsolete uniform white overlay is removed')
     eq(highlight:IsShown(),false,'pooled rows begin without a stale hover overlay')
+    eq(row.Separator:IsShown(),false,'native card borders replace the old row separator')
 
     local settings=ns:GetSettings('vendorList')
-    local function CheckState(entry,favorite,reagent,unusable,label)
+    v.scroll.mouseOver=true
+    local function CheckState(entry,favorite,reagent,unusable,label,tracked)
         assert(entry and entry.itemID,label..' should have a test item ID')
         entry.info.isUsable=not unusable
         zTweaksCharDB.vendorFavorites=favorite and {[entry.itemID]=true} or {}
         v.selectedRecipeReagents=reagent and {[entry.itemID]=true} or {}
-        v.trackedRecipeReagents={}
+        v.trackedRecipeReagents=tracked and {[entry.itemID]=true} or {}
         row.mouseOver=true
         v:RenderEntry(row,entry,1)
         row.scripts.OnEnter(row)
         eq(highlight:IsShown(),true,label..' uses the same full-row hover overlay')
+        eq(row.StatusArtwork,card,label..' reuses its native idle card')
+        eq(highlight:GetAtlas(),'friends-card-selected',label..' uses the native selected card')
+        local function CheckGradient(texture,multiplier,opacity)
+            local direction,bottom,top=table.unpack(texture.gradient)
+            eq(direction,'VERTICAL')
+            for _,channel in ipairs({'r','g','b'}) do
+                near(bottom[channel],top[channel]*multiplier)
+            end
+            eq(bottom.a,opacity);eq(top.a,opacity)
+            eq(texture:GetAlpha(),1)
+        end
+        if unusable then CheckGradient(row.StatusBackground,0.65,0.24)
+        else near(row.StatusBackground:GetAlpha(),0.05) end
         if unusable then eq(row.statusStyle,'unusable',label..' retains the red status background') end
-        near(highlight.color[4],0.08,label..' retains the same subtle overlay opacity')
-        if reagent then
+        if not unusable and (favorite or reagent or tracked) then
+            CheckGradient(row.ItemTint,0.65,(reagent or tracked) and settings.reagentHighlightOpacity or settings.favoriteHighlightOpacity)
+        else eq(row.ItemTint:IsShown(),false) end
+        near(highlight:GetAlpha(),0.90,label..' retains the native hover opacity')
+        if unusable then
+            eq(row.ItemTint:IsShown(),false,'the unusable tint takes priority')
+            if favorite then eq(row.FavoriteStar.Icon:GetAtlas(),'tradeskills-star') end
+        elseif reagent or tracked then
             eq(row.ItemTint:IsShown(),true)
-            near(row.ItemTint.color[1],settings.reagentHighlightColor[1],label..' keeps the reagent tint')
+            near(row.ItemTint.gradient[3].r,settings.reagentHighlightColor[1],label..' keeps the reagent tint')
         elseif favorite then
             eq(row.ItemTint:IsShown(),true)
-            near(row.ItemTint.color[1],settings.favoriteHighlightColor[1],label..' keeps the favorite tint')
+            near(row.ItemTint.gradient[3].r,settings.favoriteHighlightColor[1],label..' keeps the favorite tint')
         end
         row.mouseOver=false
         row.scripts.OnLeave(row)
@@ -2876,23 +3153,37 @@ test('vendor hover highlight covers the row background and resets when rows are 
     CheckState(v.visibleEntries[2],true,false,false,'favorite item')
     CheckState(v.visibleEntries[3],false,true,false,'recipe reagent')
     CheckState(v.visibleEntries[4],false,false,true,'unusable item')
+    CheckState(v.visibleEntries[4],true,false,true,'unusable favorite')
     CheckState(v.visibleEntries[5],true,true,true,'unusable favorite recipe reagent')
-    eq(row.statusStyle,'unusable','the red unusable background remains active under the overlay')
-    near(row.ItemTint.color[1],settings.reagentHighlightColor[1],
-        'the temporary recipe tint remains the priority on a favorite unusable item')
+    CheckState(v.visibleEntries[6],false,false,false,'tracked recipe reagent',true)
     zTweaksCharDB.vendorFavorites=oldFavorites
     v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    v.scroll.mouseOver=oldScrollMouseOver
     for entry,usable in pairs(oldUsability) do entry.info.isUsable=usable end
     row.mouseOver=false
     v:Refresh(true)
     eq(highlight:IsShown(),false,'refreshing a rebound row clears hover')
 
-    local statusColor={table.unpack(row.StatusBackground.color)}
-    v:SetRowHeight(36)
-    eq(row:GetHeight(),36)
-    eq(highlight.allPoints,row.StatusBackground,'the overlay remains flush after row resizing')
-    for i=1,4 do near(row.StatusBackground.color[i],statusColor[i],
-        'hover styling preserves the row state color and opacity') end
+    local statusColor=row.StatusBackground.vertexColor
+    local statusOpacity=row.StatusBackground:GetAlpha()
+    local oldWidth=row:GetWidth()
+    row:SetWidth(math.max(200,oldWidth-80))
+    v:StyleRow(row)
+    eq(highlight.allPoints,card,'native hover artwork follows width changes')
+    eq(select(2,card:GetPoint(1)),row,'idle art remains anchored to the row after width changes')
+    row:SetWidth(oldWidth)
+    v:StyleRow(row)
+    for _,height in ipairs({20,24,40}) do
+        v:SetRowHeight(height)
+        eq(row:GetHeight(),height,'native card supports each end of the row-height range')
+        eq(row.ItemButton:GetHeight(),v.iconSize-2,'icon size follows configured row height with a small inset')
+        eq(highlight.allPoints,card,'hover art remains aligned to the idle art after row resizing')
+        eq(card:GetNumPoints(),2,'row resizing does not replace sliced artwork anchors')
+        for i=1,3 do near(row.StatusBackground.vertexColor[i],statusColor[i],
+            'hover styling preserves the row state color') end
+        near(row.StatusBackground:GetAlpha(),statusOpacity,
+            'hover styling preserves the row state opacity')
+    end
 
     row.mouseOver=false
     row.scripts.OnLeave(row)
@@ -2905,6 +3196,12 @@ test('vendor hover highlight covers the row background and resets when rows are 
     eq(highlight:IsShown(),false,'rebinding a pooled row clears its old hover state')
 
     local proxy=v:CreateRow(#v.rows+1,v.child,true)
+    eq(proxy.StatusArtwork:GetAtlas(),'friends-card-disabled','animation proxies share the row card artwork')
+    eq(proxy.StatusMask:GetAtlas(),mask:GetAtlas(),'proxies use an equivalent mask')
+    eq(proxy.StatusMask.allPoints,proxy.StatusArtwork)
+    eq(proxy.StatusArtwork.masks,nil,'proxy idle artwork uses its own corner alpha')
+    eq(proxy.ItemTint.masks[1],proxy.StatusMask,'proxy tints follow their own card')
+    eq(proxy.BuyAreaHighlight:GetAtlas(),'friends-card-selected','animation proxies share the hover artwork')
     proxy.mouseOver=true
     v:RenderEntry(proxy,v.visibleEntries[1],1)
     eq(proxy.BuyAreaHighlight:IsShown(),false,'non-interactive animation proxies do not show hover overlays')
@@ -2917,6 +3214,8 @@ test('vendor favorites use pooled stars and character item IDs',function()
     local row=v.rows[1]
     local star=row.FavoriteStar
     local previousClicks=#clicks
+    local oldScrollMouseOver=v.scroll.mouseOver
+    v.scroll.mouseOver=true
     eq(star:GetWidth(),15);eq(star:GetHeight(),14.25)
     eq(star:IsShown(),false);eq(row.ItemTint:IsShown(),false)
     row.mouseOver=true
@@ -2971,6 +3270,7 @@ test('vendor favorites use pooled stars and character item IDs',function()
     v:Refresh(true)
     eq(v.rows[1].FavoriteStar:IsShown(),true,'character settings mode uses the same favorite IDs')
     character.useCharacterSettings,character.modules,character.vendorFavorites=nil,nil,nil
+    v.scroll.mouseOver=oldScrollMouseOver
     GetMerchantItemLink=originalLink
     v:Refresh(true)
 end)
@@ -3323,41 +3623,41 @@ test('vendor priorities are stable across each preference combination and pooled
             local matched=v.trackedRecipeReagents[entry.itemID] or v.selectedRecipeReagents[entry.itemID]
             local expected=matched and 0.267 or (zTweaksCharDB.vendorFavorites[entry.itemID] and 0.84)
             eq(v.rows[i].ItemTint:IsShown(),expected~=nil)
-            if expected then eq(v.rows[i].ItemTint.color[1],expected) end
+            if expected then eq(v.rows[i].ItemTint.gradient[3].r,expected) end
         end
         eq(v.filterResetButton:IsShown(),false)
     end
     local visible=v.visibleEntries
     event('PLAYER_MONEY');flush()
     eq(v.visibleEntries,visible,'money updates reuse the priority order')
-    eq(v.rows[2].ItemTint.color[1],0.267,'a favorite uses the selected reagent tint')
-    eq(v.rows[2].ItemTint:GetAlpha(),0.20)
+    eq(v.rows[2].ItemTint.gradient[3].r,0.267,'a favorite uses the selected reagent tint')
+    eq(v.rows[2].ItemTint.gradient[3].a,0.20)
     eq(v.rows[2].FavoriteStar.Icon:GetAtlas(),'tradeskills-star')
-    eq(v.rows[7].ItemTint.color[1],0.84)
+    eq(v.rows[7].ItemTint.gradient[3].r,0.84)
     eq(v.rows[8].ItemTint:IsShown(),false)
     local purchases=#clicks
     v.rows[2].FavoriteStar.scripts.OnClick(v.rows[2].FavoriteStar,'LeftButton')
     expectOrder(expectedOrders[8])
     eq(#clicks,purchases,'star click cannot purchase the row that moves underneath it')
-    eq(v.rows[2].ItemTint.color[1],0.267,'unfavoriting does not change the reagent tint')
+    eq(v.rows[2].ItemTint.gradient[3].r,0.267,'unfavoriting does not change the reagent tint')
     v.rows[2].BuyArea.scripts.OnClick(v.rows[2].BuyArea,'RightButton')
     eq(clicks[#clicks][1],4,'a prioritized row still purchases by native merchant slot')
     v.rows[2].FavoriteStar.scripts.OnClick(v.rows[2].FavoriteStar,'LeftButton')
     expectOrder(expectedOrders[8])
     ns:SetSetting('vendorList','prioritizeFavorites',false)
     expectOrder(expectedOrders[4])
-    eq(v.rows[2].ItemTint.color[1],0.267,'a favorited reagent keeps its reagent tint with Favorites first off')
+    eq(v.rows[2].ItemTint.gradient[3].r,0.267,'a favorited reagent keeps its reagent tint with Favorites first off')
     ns:SetSetting('vendorList','prioritizeSelectedReagents',false)
-    eq(v.rows[2].ItemTint.color[1],0.267,'a favorited tracked reagent still uses its reagent tint')
+    eq(v.rows[2].ItemTint.gradient[3].r,0.267,'a favorited tracked reagent still uses its reagent tint')
     ns:SetSetting('vendorList','prioritizeTrackedReagents',false)
-    eq(v.rows[4].ItemTint.color[1],0.267,'a favorited reagent keeps its tint with both recipe priorities off')
+    eq(v.rows[4].ItemTint.gradient[3].r,0.267,'a favorited reagent keeps its tint with both recipe priorities off')
     ns:SetSetting('vendorList','prioritizeTrackedReagents',true)
     ns:SetSetting('vendorList','prioritizeSelectedReagents',true)
     local originalHeight=v.scroll:GetHeight()
     v.scroll:SetHeight(v.rowPitch)
     v.scroll.scripts.OnVerticalScroll(v.scroll,6*v.rowPitch)
     eq(v.rows[1].ItemButton:GetID(),1);eq(v.rows[1].ItemTint:IsShown(),false)
-    eq(v.rows[2].ItemButton:GetID(),6);eq(v.rows[2].ItemTint.color[1],0.84)
+    eq(v.rows[2].ItemButton:GetID(),6);eq(v.rows[2].ItemTint.gradient[3].r,0.84)
     v.scroll:SetHeight(originalHeight)
 
     MerchantFrame.selectedTab=2;MerchantFrame_Update();flush()
@@ -3453,11 +3753,12 @@ test('vendor reorder animation coordinates simultaneous and mixed-direction prio
     v.StyleRow=originalStyleRow
     v:SetRowHeight(32)
     for _,proxy in ipairs(v.reorderProxies) do
+        local displayedIconSize=v.iconSize-2
         eq(proxy:GetHeight(),32,'row-height changes restyle pooled proxies')
-        eq(proxy.ItemButton:GetWidth(),v.iconSize,'pooled proxy button width follows the configured icon size')
-        eq(proxy.ItemButton:GetHeight(),v.iconSize,'pooled proxy button height follows the configured icon size')
+        eq(proxy.ItemButton:GetWidth(),displayedIconSize,'pooled proxy button width follows the inset icon size')
+        eq(proxy.ItemButton:GetHeight(),displayedIconSize,'pooled proxy button height follows the inset icon size')
         eq(proxy.ItemButton.scale or 1,1,'pooled proxy buttons avoid independent scaling')
-        near(proxy.ItemButton.IconQuestTexture:GetWidth(),v.iconSize,'pooled proxy quest overlay follows the icon size')
+        near(proxy.ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'pooled proxy quest overlay follows the icon size')
     end
     v.scroll:SetWidth(oldScrollWidth+60)
     local reusedProxy=v:GetReorderProxy()
@@ -4224,6 +4525,12 @@ test('vendor reorder commits completed rows and retires proxies before global cl
     local highlighted=v.rows[8]
     local tintGroup=assert(highlighted.ztTintGroup)
     eq(tintGroup:IsPlaying(),true,'stationary tracked reagent should animate its highlight')
+    eq(highlighted.ItemTintTransition:GetAtlas(),nil,'the animated color layer uses a solid fill')
+    eq(#highlighted.ItemTintTransition.masks,1)
+    eq(highlighted.ItemTintTransition.masks[1],highlighted.StatusMask,
+        'the animated semantic color layer shares the row mask')
+    eq(highlighted.ItemTintTransition.allPoints,highlighted.StatusArtwork,
+        'the animated semantic color layer shares the card bounds')
 
     -- Simulate native Translation completion before unrelated arrival groups.
     departure:Finish()
@@ -4242,7 +4549,7 @@ test('vendor reorder commits completed rows and retires proxies before global cl
     tintGroup:Finish()
     eq(highlighted.ItemTintTransition:IsShown(),false,'completed old highlight layer is hidden')
     eq(highlighted.ItemTint:IsShown(),true,'the new highlight retains its final visible state')
-    near(highlighted.ItemTint:GetAlpha(),settings.reagentHighlightOpacity)
+    near(highlighted.ItemTint.gradient[3].a,settings.reagentHighlightOpacity)
     eq(v.transition,transition,'highlight completion does not end movement coordination')
 
     local lastArrival
@@ -4328,22 +4635,22 @@ test('vendor highlight controls update colors and opacity without reordering',fu
         info.swatchFunc()
     end
     Pick(zTweaksVendorFavoriteHighlightSwatch,{.1,.2,.3})
-    eq(v.rows[2].ItemTint.color[1],.1)
+    eq(v.rows[2].ItemTint.gradient[3].r,.1)
     eq(zTweaksVendorFavoriteHighlightSwatch.swatchColor[3],.3)
-    eq(v.rows[1].ItemTint.color[1],.267)
+    eq(v.rows[1].ItemTint.gradient[3].r,.267)
     zTweaksVendorFavoriteHighlightOpacity:SetValue(.34)
-    near(v.rows[2].ItemTint:GetAlpha(),.34)
+    near(v.rows[2].ItemTint.gradient[3].a,.34)
     Pick(zTweaksVendorReagentHighlightSwatch,{.4,.5,.6})
-    eq(v.rows[1].ItemTint.color[1],.4)
+    eq(v.rows[1].ItemTint.gradient[3].r,.4)
     info.cancelFunc()
-    eq(v.rows[1].ItemTint.color[1],.267)
+    eq(v.rows[1].ItemTint.gradient[3].r,.267)
     zTweaksVendorReagentHighlightOpacity:SetValue(0)
     eq(v.rows[1].ItemTint:IsShown(),false)
     eq(v.rows[1].FavoriteStar:IsShown(),true)
     eq(v.visibleEntries,order)
     zTweaksVendorReagentHighlightOpacity:SetValue(.65)
     eq(v.rows[1].ItemTint:IsShown(),true)
-    near(v.rows[1].ItemTint:GetAlpha(),.65)
+    near(v.rows[1].ItemTint.gradient[3].a,.65)
     ns:SetSetting('vendorList','favoriteHighlightColor',favoriteColor)
     ns:SetSetting('vendorList','favoriteHighlightOpacity',favoriteOpacity)
     ns:SetSetting('vendorList','reagentHighlightColor',reagentColor)
@@ -4425,10 +4732,10 @@ test('currency-only rows show tokens and hide money',function()
     local row=v.rows[1];local prefix=row:GetName();local alt=_G[prefix..'AltCurrencyFrame']
     eq(_G[prefix..'MoneyFrame']:IsShown(),false);eq(alt:IsShown(),true)
     local point,relative,relativePoint,x=alt:GetPoint(1)
-    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-17,'token prices should use the shared price edge')
+    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-12,'token prices should use the shared price edge')
     merchantMaxStack=5;v:Refresh(true);flush()
     point,relative,relativePoint,x=alt:GetPoint(1)
-    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-17,'quantity rows should preserve the shared token edge')
+    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-12,'quantity rows should preserve the shared token edge')
     merchantMaxStack=1;costs[1]=nil;v:Refresh(true);flush()
 end)
 test('gold prices use the same fixed endpoint with or without quantity controls',function()
@@ -4436,10 +4743,10 @@ test('gold prices use the same fixed endpoint with or without quantity controls'
     v:Refresh(true);flush()
     local row=v.rows[1];local money=_G[row:GetName()..'MoneyFrame']
     local point,relative,relativePoint,x=money:GetPoint(1)
-    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-7,'gold should sit closer to the quantity button')
+    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-2,'gold should sit closer to the row edge')
     merchantMaxStack=5;v:Refresh(true);flush()
     point,relative,relativePoint,x=money:GetPoint(1)
-    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-7,'quantity rows should preserve the closer gold endpoint')
+    eq(point,'RIGHT');eq(relative,row);eq(relativePoint,'RIGHT');eq(x,-2,'quantity rows should preserve the closer gold endpoint')
     eq(row.Quantity:GetWidth(),14,'quantity button should be narrower')
     local quantityPoint,quantityRelative,quantityRelativePoint,quantityX=row.Quantity:GetPoint(1)
     eq(quantityPoint,'RIGHT');eq(quantityRelative,row);eq(quantityRelativePoint,'RIGHT');eq(quantityX,0,'quantity button should end flush with the row')
@@ -4450,7 +4757,7 @@ test('fixed price column reserves the same width when sizing gold costs',functio
     v:Refresh(true);flush()
     local money=_G[v.rows[1]:GetName()..'MoneyFrame']
     eq(v.rows[1]:GetWidth(),140,'the test row should use the narrowed scroll width')
-    eq(money.maxDisplayWidth,113,'the icon and 7 px money-frame inset should be reserved')
+    eq(money.maxDisplayWidth,118,'the icon and 2 px money-frame inset should be reserved')
     merchantMaxStack=1;v.scroll:SetWidth(288);v:Refresh(true);flush()
 end)
 test('vendor list skins the native scrollbar with Forever minimal atlases',function()

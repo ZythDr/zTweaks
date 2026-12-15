@@ -6,15 +6,40 @@ ns:RegisterModule('vendorList', VendorList, {
     enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false, favoritesOnly = false,
     prioritizeFavorites = true, prioritizeTrackedReagents = true, prioritizeSelectedReagents = true,
     reorderAnimation = 'fast',
+    tooltipAnchorPoint = 'TOPLEFT', tooltipRelativePoint = 'TOPRIGHT',
     favoriteHighlightColor = {0.84, 0.65, 0.24}, favoriteHighlightOpacity = 0.12,
     reagentHighlightColor = {0.267, 0.624, 0.608}, reagentHighlightOpacity = 0.20,
+    unusableHighlightColor = {1, 60 / 255, 53 / 255}, unusableHighlightOpacity = 0.24,
+    soldOutHighlightColor = {0.38, 0.38, 0.38}, soldOutHighlightOpacity = 0.20,
+    alternateHighlightColor = {0.15, 0.15, 0.15}, alternateHighlightOpacity = 0.13,
+    normalHighlightColor = {1, 1, 1}, normalHighlightOpacity = 0.05,
+    quantityHighlightColor = {1, 0.80, 0.20}, quantityHighlightOpacity = 0.60,
     filterProfessions = false, filterClasses = false, sizeOverride = false,
     itemTextSize = 14, currencySize = 14, slots = slotDefaults,
 })
 local updateEvents = {'MERCHANT_UPDATE', 'MERCHANT_FILTER_ITEM_UPDATE', 'PLAYER_MONEY',
     'BAG_UPDATE_DELAYED', 'CURRENCY_DISPLAY_UPDATE', 'GET_ITEM_INFO_RECEIVED'}
 local QUANTITY_BUTTON_WIDTH = 14
-local ITEM_ICON_LEFT_INSET = 2
+local QUANTITY_GRADIENT_ATLAS = 'spellbook-Tab-Frame-glow-gradient-C60'
+local ITEM_ICON_LEFT_INSET = 3
+local ITEM_TOOLTIP_GAP = 5
+local ITEM_TOOLTIP_SCREEN_INSET = 4
+local ROW_BACKGROUND_ATLAS = 'friends-card-disabled'
+local ROW_COLOR_MASK_ATLAS = 'friends-card-disabled'
+local ROW_GRADIENT_BOTTOM_MULTIPLIER = 0.65
+local ROW_BACKGROUND_ALPHA = 1.0
+local ROW_BACKGROUND_ROTATION = 0
+local ROW_HOVER_ATLAS = 'friends-card-selected'
+local ROW_HOVER_ALPHA = 0.90
+local ROW_ARTWORK_INSET_X = 0
+local ROW_ARTWORK_INSET_Y = 1
+local ROW_ICON_SIZE_REDUCTION = 2
+local ROW_ICON_TEXCOORD_INSET = 0.015625
+local TOOLTIP_ANCHOR_POINTS = {
+    TOPLEFT = true, TOP = true, TOPRIGHT = true,
+    LEFT = true, CENTER = true, RIGHT = true,
+    BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+}
 local ITEM_BUTTON_ART_REGIONS = {
     'Icon', 'IconBorder', 'IconQuestTexture', 'Count', 'Stock', 'Cooldown',
     'Flash', 'NewItemTexture', 'IconOverlay',
@@ -41,7 +66,8 @@ local REORDER_DEPARTURE_FRACTION, REORDER_DISPLACED_FRACTION = 0.52, 0.94
 -- Long moves shortcut at three row pitches, including spacing from the configured row height.
 local SHORTCUT_THRESHOLD_ROWS = 3
 -- Blizzard's MoneyFrame places the final coin 13 px inside the frame itself.
-local MONEY_FRAME_RIGHT_INSET, ALT_CURRENCY_RIGHT_INSET = 7, 17
+local MONEY_FRAME_RIGHT_INSET, ALT_CURRENCY_RIGHT_INSET = 2, 12
+local BUYBACK_MONEY_RIGHT_INSET = -7
 local SCROLLBAR_WIDTH, SCROLLBAR_OFFSET = 8, 1
 local MERCHANT_LIST_BOTTOM, BUYBACK_LIST_BOTTOM = 86, 34
 local unpackValues = unpack or table.unpack
@@ -538,6 +564,106 @@ local function CancelBinding(button)
     if MerchantFrame.highPrice == button then MerchantFrame.highPrice = nil end
 end
 
+local function IsVendorItemTooltipRowValid(row, button)
+    return row and button and not row.isReorderProxy and row.ItemButton == button
+        and VendorList.active and row:IsShown() and (not row.IsVisible or row:IsVisible())
+        and not row.reorderLocked
+        and button.hasItem and row.boundEntry and row.identity == row.boundEntry.key
+end
+
+local function GetVendorTooltipScreenCorrection()
+    if not UIParent or not GameTooltip.GetLeft or not GameTooltip.GetRight
+        or not GameTooltip.GetTop or not GameTooltip.GetBottom then
+        return 0, 0
+    end
+
+    local left, right = GameTooltip:GetLeft(), GameTooltip:GetRight()
+    local top, bottom = GameTooltip:GetTop(), GameTooltip:GetBottom()
+    local screenLeft = UIParent.GetLeft and UIParent:GetLeft() or 0
+    local screenTop = UIParent.GetTop and UIParent:GetTop()
+    local screenRight = UIParent.GetRight and UIParent:GetRight()
+        or (screenLeft + (UIParent.GetWidth and UIParent:GetWidth() or 0))
+    local screenBottom = UIParent.GetBottom and UIParent:GetBottom()
+        or (screenTop and UIParent.GetHeight and (screenTop - UIParent:GetHeight()))
+    if not (left and right and top and bottom and screenTop and screenRight and screenBottom) then
+        return 0, 0
+    end
+
+    local xCorrection, yCorrection = 0, 0
+    if left < screenLeft + ITEM_TOOLTIP_SCREEN_INSET then
+        xCorrection = screenLeft + ITEM_TOOLTIP_SCREEN_INSET - left
+    elseif right > screenRight - ITEM_TOOLTIP_SCREEN_INSET then
+        xCorrection = screenRight - ITEM_TOOLTIP_SCREEN_INSET - right
+    end
+    if bottom < screenBottom + ITEM_TOOLTIP_SCREEN_INSET then
+        yCorrection = screenBottom + ITEM_TOOLTIP_SCREEN_INSET - bottom
+    elseif top > screenTop - ITEM_TOOLTIP_SCREEN_INSET then
+        yCorrection = screenTop - ITEM_TOOLTIP_SCREEN_INSET - top
+    end
+    return xCorrection, yCorrection
+end
+
+local function AnchorVendorItemTooltip(row, button)
+    if not GameTooltip or not GameTooltip:IsOwned(button) then return end
+    if not IsVendorItemTooltipRowValid(row, button) then
+        GameTooltip:Hide()
+        return
+    end
+    if not GameTooltip:IsShown() then return end
+    local settings = ns:GetSettings('vendorList')
+    local tooltipPoint = settings.tooltipAnchorPoint
+    local rowPoint = settings.tooltipRelativePoint
+    if not TOOLTIP_ANCHOR_POINTS[tooltipPoint] then tooltipPoint = 'TOPLEFT' end
+    if not TOOLTIP_ANCHOR_POINTS[rowPoint] then rowPoint = 'TOPRIGHT' end
+
+    local xOffset, yOffset = 0, 0
+    local tooltipOnLeft = tooltipPoint == 'LEFT' or tooltipPoint:find('LEFT')
+    local tooltipOnRight = tooltipPoint == 'RIGHT' or tooltipPoint:find('RIGHT')
+    local rowOnLeft = rowPoint == 'LEFT' or rowPoint:find('LEFT')
+    local rowOnRight = rowPoint == 'RIGHT' or rowPoint:find('RIGHT')
+    if tooltipOnLeft and rowOnRight then
+        xOffset = ITEM_TOOLTIP_GAP
+    elseif tooltipOnRight and rowOnLeft then
+        xOffset = -ITEM_TOOLTIP_GAP
+    end
+
+    local tooltipOnTop = tooltipPoint == 'TOP' or tooltipPoint:find('TOP')
+    local tooltipOnBottom = tooltipPoint == 'BOTTOM' or tooltipPoint:find('BOTTOM')
+    local rowOnTop = rowPoint == 'TOP' or rowPoint:find('TOP')
+    local rowOnBottom = rowPoint == 'BOTTOM' or rowPoint:find('BOTTOM')
+    if tooltipOnBottom and rowOnTop then
+        yOffset = ITEM_TOOLTIP_GAP
+    elseif tooltipOnTop and rowOnBottom then
+        yOffset = -ITEM_TOOLTIP_GAP
+    end
+
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint(tooltipPoint, row, rowPoint, xOffset, yOffset)
+
+    local screenX, screenY = GetVendorTooltipScreenCorrection()
+    if screenX ~= 0 or screenY ~= 0 then
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint(tooltipPoint, row, rowPoint, xOffset + screenX, yOffset + screenY)
+    end
+end
+
+local function HookVendorItemTooltip(row, button)
+    if button.zTweaksVendorTooltipWrapped then return end
+    local nativeUpdate = button.UpdateTooltip or MerchantItemButton_OnEnter
+    if type(nativeUpdate) ~= 'function' then return end
+
+    button.zTweaksNativeTooltipUpdate = nativeUpdate
+    button.UpdateTooltip = function(owner, ...)
+        if owner ~= button or not IsVendorItemTooltipRowValid(row, button) then
+            if GameTooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+            return
+        end
+        nativeUpdate(owner, ...)
+        AnchorVendorItemTooltip(row, button)
+    end
+    button.zTweaksVendorTooltipWrapped = true
+end
+
 local function CaptureButtonRegionLayout(region)
     if not region then return end
     local layout = {
@@ -645,7 +771,7 @@ local function UpdateCosts(row, index, info, buyback, iconSize)
     end
     for slot = used + 1, MAX_ITEM_COST do _G[prefix .. 'AltCurrencyFrameItem' .. slot]:Hide() end
     local hasQuantityButton = row.Quantity and row.Quantity:IsShown()
-    local moneyInset = buyback and (MONEY_FRAME_RIGHT_INSET - QUANTITY_BUTTON_WIDTH) or MONEY_FRAME_RIGHT_INSET
+    local moneyInset = buyback and BUYBACK_MONEY_RIGHT_INSET or MONEY_FRAME_RIGHT_INSET
     alt:ClearAllPoints()
     alt:SetWidth(math.max(1, width))
     alt:SetPoint('RIGHT', row, 'RIGHT', -ALT_CURRENCY_RIGHT_INSET, 0)
@@ -689,17 +815,75 @@ function VendorList:GetRowStyle(entry, index)
     return index % 2 == 0 and 'alternate' or 'normal'
 end
 
-local ROW_STATUS_COLORS = {
-    unusable = {0.55, 0.025, 0.015, 0.24},
-    soldOut = {0.38, 0.38, 0.38, 0.2},
-    alternate = {0.15, 0.15, 0.15, 0.13},
-    normal = {1, 1, 1, 0.035},
-}
+local ROW_STATUS_STYLES = {unusable = true, soldOut = true, alternate = true, normal = true}
+
+local function CreateRowColorLayer(row, sublevel)
+    local texture = row:CreateTexture(nil, 'BACKGROUND', nil, sublevel)
+    texture:SetAllPoints(row.StatusArtwork)
+    texture:SetBlendMode('BLEND')
+    -- Use an image as the gradient source rather than a solid-color texture.
+    texture:SetTexture([[Interface\Buttons\WHITE8x8]])
+    texture:AddMaskTexture(row.StatusMask)
+    texture:Hide()
+    return texture
+end
+
+local function ApplyQuantityGlowColor(texture, settings)
+    local color = settings.quantityHighlightColor
+    texture:SetColorTexture(color[1], color[2], color[3], 1)
+    texture:SetAlpha(settings.quantityHighlightOpacity)
+end
+
+local gradientBottom = CreateColor(1, 1, 1, 1)
+local gradientTop = CreateColor(1, 1, 1, 1)
+
+local function ApplyFlatRowColor(texture, color, opacity)
+    texture:SetColorTexture(1, 1, 1, 1)
+    texture:SetVertexColor(color[1], color[2], color[3])
+    texture:SetAlpha(opacity)
+    texture.ztFlatRowColor = true
+end
+
+local function ApplyRowColor(texture, color, opacity)
+    if texture.ztFlatRowColor then
+        texture:SetTexture([[Interface\Buttons\WHITE8x8]])
+        texture:SetVertexColor(1, 1, 1, 1)
+        texture.ztFlatRowColor = nil
+    end
+    local r, g, b = color[1], color[2], color[3]
+    local multiplier = ROW_GRADIENT_BOTTOM_MULTIPLIER
+    -- Gradient vertices carry opacity on Forever. Keep region alpha neutral.
+    texture:SetAlpha(1)
+    gradientBottom:SetRGBA(r * multiplier, g * multiplier, b * multiplier, opacity)
+    gradientTop:SetRGBA(r, g, b, opacity)
+    texture:SetGradient('VERTICAL', gradientBottom, gradientTop)
+end
+
+local function RestoreRowTint(row)
+    local color, opacity = row.appliedTint, row.appliedTintOpacity
+    if color and opacity > 0 then
+        ApplyRowColor(row.ItemTint, color, opacity)
+        row.ItemTint:Show()
+    else
+        row.ItemTint:Hide()
+    end
+end
 
 local function ApplyRowStatusStyle(row, style)
-    local color = ROW_STATUS_COLORS[style] or ROW_STATUS_COLORS.normal
-    row.StatusBackground:SetColorTexture(color[1], color[2], color[3], color[4])
+    style = ROW_STATUS_STYLES[style] and style or 'normal'
     row.statusStyle = style
+    local settings = ns:GetSettings('vendorList')
+    local color, opacity = settings[style .. 'HighlightColor'], settings[style .. 'HighlightOpacity']
+    if opacity == 0 then
+        row.StatusBackground:Hide()
+        return
+    end
+    if style == 'unusable' or style == 'soldOut' then
+        ApplyRowColor(row.StatusBackground, color, opacity)
+    else
+        ApplyFlatRowColor(row.StatusBackground, color, opacity)
+    end
+    row.StatusBackground:Show()
 end
 
 local function IsFavorite(itemID)
@@ -712,8 +896,9 @@ local function GetReagentPriority(itemID, tracked, selected)
     if tracked and tracked[itemID] then return 2 end
 end
 
-local function ResolveItemHighlight(list, itemID)
+local function ResolveItemHighlight(list, itemID, statusStyle)
     local favorite = IsFavorite(itemID) == true
+    if statusStyle == 'unusable' then return nil, nil, favorite end
     local settings = ns:GetSettings('vendorList')
     local reagent = itemID and ((list.selectedRecipeReagents and list.selectedRecipeReagents[itemID])
         or (list.trackedRecipeReagents and list.trackedRecipeReagents[itemID]))
@@ -727,21 +912,50 @@ local function ShowFavoriteTooltip(favorite)
     GameTooltip:Show()
 end
 
-local function UpdateItemHighlight(list, row)
+local UpdateItemHighlight
+
+local function ClearHoveredRow(list, row)
+    local previous = list.hoveredRow
+    if previous and (not row or previous == row) then
+        list.hoveredRow = nil
+        UpdateItemHighlight(list, previous)
+    end
+end
+
+local function RefreshRowHover(list, row, target)
+    local scroll = list.scroll
+    local targetHovered = target and target.IsMouseOver and target:IsMouseOver()
+    local rowHovered = row:IsMouseOver()
+    local canHover = list.active and row.boundEntry and not row.isReorderProxy
+        and not row.reorderLocked and row:IsVisible()
+        and scroll and scroll:IsVisible() and scroll:IsMouseOver()
+        and (targetHovered or rowHovered)
+    if canHover then
+        local previous = list.hoveredRow
+        list.hoveredRow = row
+        if previous and previous ~= row then UpdateItemHighlight(list, previous) end
+    elseif list.hoveredRow == row then
+        list.hoveredRow = nil
+    end
+    UpdateItemHighlight(list, row)
+end
+
+UpdateItemHighlight = function(list, row)
     local star = row.FavoriteStar
     local itemID = row.favoriteItemID
-    local color, opacity, favorite = ResolveItemHighlight(list, itemID)
-    local hovered = row.boundEntry and not row.isReorderProxy
-        and row:IsVisible() and row:IsMouseOver()
+    local color, opacity, favorite = ResolveItemHighlight(list, itemID, row.statusStyle)
+    local scroll = list.scroll
+    local hovered = list.hoveredRow == row and list.active and row.boundEntry
+        and not row.isReorderProxy and not row.reorderLocked and row:IsVisible()
+        and scroll and scroll:IsVisible() and scroll:IsMouseOver()
     if row.BuyAreaHighlight then row.BuyAreaHighlight:SetShown(not not hovered) end
     local atlas = favorite and FAVORITE_STAR_ATLAS or UNFAVORITED_STAR_ATLAS
     if star.Icon:GetAtlas() ~= atlas then star.Icon:SetAtlas(atlas, false) end
-    if color and (row.appliedTint ~= color or row.appliedTintOpacity ~= opacity) then
-        row.ItemTint:SetColorTexture(color[1], color[2], color[3], 1)
-    end
+    local changed = row.appliedTint ~= color or row.appliedTintOpacity ~= opacity
     row.appliedTint, row.appliedTintOpacity = color, opacity
-    row.ItemTint:SetAlpha(opacity or 1)
-    row.ItemTint:SetShown(color ~= nil and opacity > 0)
+    if changed and not (row.ztTintGroup and row.ztTintGroup:IsPlaying()) then
+        RestoreRowTint(row)
+    end
     star:SetShown(favorite or not not (itemID and hovered))
     if star:IsShown() and GameTooltip:IsOwned(star) and GameTooltip:IsShown() then
         ShowFavoriteTooltip(favorite)
@@ -878,12 +1092,13 @@ CaptureSnapshotVisible = function(list, state)
     for index = first, finalIndex do
         local entry = list.visibleEntries[index]
         if entry then
-            local color, opacity, favorite = ResolveItemHighlight(list, entry.itemID)
+            local statusStyle = list:GetRowStyle(entry, index)
+            local color, opacity, favorite = ResolveItemHighlight(list, entry.itemID, statusStyle)
             state.visuals[entry.key] = {
                 key = entry.key, entry = entry, index = index,
                 priority = state.priorities[entry.key] or 4,
                 highlight = CopyHighlight(color, opacity), favorite = favorite == true,
-                statusStyle = list:GetRowStyle(entry, index),
+                statusStyle = statusStyle,
             }
         end
     end
@@ -964,8 +1179,7 @@ end
 
 local function EnsureTintAnimations(row)
     if row.ztTintGroup then return end
-    row.ItemTintTransition = row:CreateTexture(nil, 'BACKGROUND', nil, 1)
-    row.ItemTintTransition:SetAllPoints(row)
+    row.ItemTintTransition = CreateRowColorLayer(row, 1)
     row.ItemTintTransition:Hide()
     local group = row:CreateAnimationGroup()
     local oldAlpha = group:CreateAnimation('Alpha')
@@ -1011,16 +1225,9 @@ local function ApplyCapturedVisual(row, visual)
     row.FavoriteStar.Icon:SetAtlas(visual.favorite and FAVORITE_STAR_ATLAS or UNFAVORITED_STAR_ATLAS, false)
     row.FavoriteStar:SetShown(visual.favorite)
     local highlight = visual.highlight
-    if highlight then
-        row.ItemTint:SetColorTexture(highlight.color[1], highlight.color[2], highlight.color[3], 1)
-        row.ItemTint:SetAlpha(highlight.opacity)
-        row.ItemTint:Show()
-        row.appliedTint, row.appliedTintOpacity = highlight.color, highlight.opacity
-    else
-        row.ItemTint:SetAlpha(1)
-        row.ItemTint:Hide()
-        row.appliedTint, row.appliedTintOpacity = nil, nil
-    end
+    row.appliedTint = highlight and highlight.color
+    row.appliedTintOpacity = highlight and highlight.opacity
+    RestoreRowTint(row)
 end
 
 function VendorList:GetReorderProxy()
@@ -1038,6 +1245,7 @@ end
 
 function VendorList:CleanupReorderTransition(transition)
     if self.transition ~= transition then return end
+    ClearHoveredRow(self)
     self.transition = nil
     for _, group in ipairs(transition.groups) do
         if group:IsPlaying() then group:Stop() end
@@ -1045,8 +1253,7 @@ function VendorList:CleanupReorderTransition(transition)
     end
     for _, row in ipairs(transition.animatedRows) do
         row:SetAlpha(1)
-        row.ItemTint:SetAlpha(row.appliedTintOpacity or 1)
-        row.ItemTint:SetShown(row.appliedTint ~= nil and (row.appliedTintOpacity or 0) > 0)
+        if row.ItemTint.ztFlatRowColor then RestoreRowTint(row) end
         if row.ItemTintTransition then
             row.ItemTintTransition:SetAlpha(1)
             row.ItemTintTransition:Hide()
@@ -1124,12 +1331,14 @@ local function ConfigureHighlightTransition(list, transition, row, oldHighlight,
     group:Stop()
     oldAlpha:SetDuration(duration); newAlpha:SetDuration(duration)
     oldAlpha:SetStartDelay(0); newAlpha:SetStartDelay(0)
-    if changedColor then
-        oldTexture:SetColorTexture(oldHighlight.color[1], oldHighlight.color[2], oldHighlight.color[3], 1)
-        oldTexture:SetAlpha(oldHighlight.opacity)
+    -- Use the known flat-color alpha path during native fades.
+    if newHighlight then ApplyFlatRowColor(newTexture, newHighlight.color, 0) end
+    if oldHighlight and (changedColor or not newHighlight) then
+        ApplyFlatRowColor(oldTexture, oldHighlight.color, oldHighlight.opacity)
         oldTexture:Show()
         newTexture:SetAlpha(0)
-        newAlpha:SetFromAlpha(0); newAlpha:SetToAlpha(newHighlight.opacity)
+        newTexture:SetShown(newHighlight ~= nil)
+        newAlpha:SetFromAlpha(0); newAlpha:SetToAlpha(newHighlight and newHighlight.opacity or 0)
         oldAlpha:SetFromAlpha(oldHighlight.opacity); oldAlpha:SetToAlpha(0)
     elseif oldHighlight and newHighlight then
         oldTexture:Hide()
@@ -1141,13 +1350,6 @@ local function ConfigureHighlightTransition(list, transition, row, oldHighlight,
         newTexture:SetAlpha(0)
         newAlpha:SetFromAlpha(0); newAlpha:SetToAlpha(newHighlight.opacity)
         oldAlpha:SetFromAlpha(0); oldAlpha:SetToAlpha(0)
-    elseif oldHighlight then
-        oldTexture:Hide()
-        newTexture:SetColorTexture(oldHighlight.color[1], oldHighlight.color[2], oldHighlight.color[3], 1)
-        newTexture:SetAlpha(oldHighlight.opacity)
-        newTexture:Show()
-        newAlpha:SetFromAlpha(oldHighlight.opacity); newAlpha:SetToAlpha(0)
-        oldAlpha:SetFromAlpha(0); oldAlpha:SetToAlpha(0)
     else
         return false
     end
@@ -1156,9 +1358,7 @@ local function ConfigureHighlightTransition(list, transition, row, oldHighlight,
     list:AddTransitionGroup(transition, row, group, function(completedRow)
         completedRow.ItemTintTransition:SetAlpha(0)
         completedRow.ItemTintTransition:Hide()
-        completedRow.ItemTint:SetAlpha(completedRow.appliedTintOpacity or 1)
-        completedRow.ItemTint:SetShown(completedRow.appliedTint ~= nil
-            and (completedRow.appliedTintOpacity or 0) > 0)
+        RestoreRowTint(completedRow)
     end)
     transition.animatedRows[#transition.animatedRows + 1] = row
     return true
@@ -1246,6 +1446,7 @@ function VendorList:StartReorderTransition(request, newState, rowsByKey)
         end
     end
     if #visualPlans == 0 then return end
+    ClearHoveredRow(self)
     self.transition = transition
 
     for _, plan in ipairs(visualPlans) do
@@ -1342,6 +1543,7 @@ end
 
 function VendorList:ApplyFilters(resetScroll, priorityChange, filterChange, classScanFilterChange)
     if not self.scroll then return end
+    ClearHoveredRow(self)
     local settings = ns:GetSettings('vendorList')
     local animationEnabled = REORDER_PRESETS[settings.reorderAnimation or 'fast'] ~= nil
     local oldScroll = self.scroll:GetVerticalScroll()
@@ -1381,6 +1583,7 @@ function VendorList:ApplyFilters(resetScroll, priorityChange, filterChange, clas
 end
 
 function VendorList:SetRowHeight(height)
+    ClearHoveredRow(self)
     self:CancelReorderTransition()
     height = tonumber(height) or 24
     height = math.floor(height / 2 + 0.5) * 2
@@ -1407,16 +1610,22 @@ function VendorList:StyleRow(row)
         row.nativeItemButtonWidth = nativeIconSize
         CaptureItemButtonArtwork(row)
     end
-    local scale = self.iconSize / nativeIconSize
+    local iconSize = math.max(15, self.iconSize - ROW_ICON_SIZE_REDUCTION)
+    local scale = iconSize / nativeIconSize
+    row.displayedIconSize = iconSize
     row:SetHeight(self.rowHeight)
     button:SetScale(1)
-    button:SetSize(self.iconSize, self.iconSize)
+    button:SetSize(iconSize, iconSize)
     ScaleItemButtonArtwork(row, scale)
+    if button.Icon and button.Icon.SetTexCoord then
+        local inset = ROW_ICON_TEXCOORD_INSET
+        button.Icon:SetTexCoord(inset, 1 - inset, inset, 1 - inset)
+    end
     -- Keep the badge inside the row so the scroll frame and adjacent rows leave it visible.
     row.FavoriteStar:ClearAllPoints()
     row.FavoriteStar:SetPoint('CENTER', button, 'TOPLEFT',
         math.max(0, FAVORITE_STAR_WIDTH / 2 - ITEM_ICON_LEFT_INSET),
-        -math.max(0, FAVORITE_STAR_HEIGHT / 2 - (self.rowHeight - self.iconSize) / 2))
+        -math.max(0, FAVORITE_STAR_HEIGHT / 2 - (self.rowHeight - iconSize) / 2))
     row.SlotTexture:ClearAllPoints()
     row.SlotTexture:SetPoint('CENTER', button, 'CENTER')
     row.SlotTexture:SetSize(64 * scale, 64 * scale)
@@ -1425,12 +1634,15 @@ function VendorList:StyleRow(row)
     row.Name:SetWordWrap(false)
     row.Name:SetJustifyH('LEFT')
     local highlight = row.BuyAreaHighlight
-    if highlight then highlight:SetAllPoints(row.StatusBackground) end
+    if highlight then highlight:SetAllPoints(row.StatusArtwork) end
     if row.Quantity then
         row.Quantity:SetSize(QUANTITY_BUTTON_WIDTH, math.min(22, self.rowHeight - 2))
         row.Quantity:ClearAllPoints()
         row.Quantity:SetPoint('RIGHT', row, 'RIGHT', 0, 0)
     end
+    row.QuantityGradient:SetSize(self.rowHeight * 43 / 38, self.rowHeight)
+    row.QuantityGradient:ClearAllPoints()
+    row.QuantityGradient:SetPoint('CENTER', row.StatusArtwork, 'RIGHT', -self.rowHeight * 0.28, 0)
     if row.BuyArea then
         row.BuyArea:ClearAllPoints()
         row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
@@ -1468,21 +1680,42 @@ function VendorList:CreateRow(slot, parent, isProxy)
     local row = CreateFrame('Frame', name, parent, 'MerchantItemTemplate')
     row.isReorderProxy = isProxy == true
     row:SetSize(self.scroll:GetWidth(), self.rowHeight)
+    if not isProxy then
+        row:HookScript('OnHide', function() ClearHoveredRow(self, row) end)
+    end
     local button = row.ItemButton
+    if not isProxy then HookVendorItemTooltip(row, button) end
+    if not isProxy and button.HookScript then
+        button:HookScript('OnEnter', function() AnchorVendorItemTooltip(row, button) end)
+    end
     button:ClearAllPoints()
     button:SetPoint('LEFT', row, 'LEFT', ITEM_ICON_LEFT_INSET, 0)
     _G[row:GetName() .. 'NameFrame']:Hide()
     row.Name:ClearAllPoints()
 
-    row.StatusBackground = row:CreateTexture(nil, 'BACKGROUND', nil, -1)
-    row.StatusBackground:SetAllPoints(row)
-    row.StatusBackground:SetColorTexture(1, 1, 1, 0.035)
-    row.ItemTint = row:CreateTexture(nil, 'BACKGROUND')
-    row.ItemTint:SetAllPoints(row)
+    local card = row:CreateTexture(nil, 'BACKGROUND', nil, -2)
+    card:SetAtlas(ROW_BACKGROUND_ATLAS, false)
+    card:SetBlendMode('BLEND')
+    card:SetAlpha(ROW_BACKGROUND_ALPHA)
+    card:SetRotation(ROW_BACKGROUND_ROTATION)
+    card:SetPoint('TOPLEFT', row, 'TOPLEFT', ROW_ARTWORK_INSET_X, -ROW_ARTWORK_INSET_Y)
+    card:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -ROW_ARTWORK_INSET_X, ROW_ARTWORK_INSET_Y)
+    row.StatusArtwork = card
+
+    local mask = row:CreateMaskTexture()
+    mask:SetAtlas(ROW_COLOR_MASK_ATLAS, false)
+    mask:SetRotation(ROW_BACKGROUND_ROTATION)
+    mask:SetAllPoints(card)
+    row.StatusMask = mask
+
+    row.StatusBackground = CreateRowColorLayer(row, -1)
+    row.ItemTint = CreateRowColorLayer(row, 0)
     row.ItemTint:Hide()
     local highlight = row:CreateTexture(nil, 'BACKGROUND', nil, 2)
-    highlight:SetAllPoints(row.StatusBackground)
-    highlight:SetColorTexture(1, 1, 1, 0.08)
+    highlight:SetAtlas(ROW_HOVER_ATLAS, false)
+    highlight:SetBlendMode('ADD')
+    highlight:SetAlpha(ROW_HOVER_ALPHA)
+    highlight:SetAllPoints(card)
     highlight:Hide()
     row.BuyAreaHighlight = highlight
     local area = CreateFrame('Button', nil, row)
@@ -1507,7 +1740,12 @@ function VendorList:CreateRow(slot, parent, isProxy)
             if (downIdentity and downIdentity ~= row.identity) or row.reorderLocked or not button.hasItem then return end
             MerchantItemButton_OnClick(button, 'LeftButton')
         end)
-        area:SetScript('OnEnter', function() if button.hasItem then MerchantItemButton_OnEnter(button) end end)
+        area:SetScript('OnEnter', function()
+            if button.hasItem then
+                MerchantItemButton_OnEnter(button)
+                AnchorVendorItemTooltip(row, button)
+            end
+        end)
         area:SetScript('OnLeave', function()
             GameTooltip:Hide(); ResetCursor(); MerchantFrame.itemHover = nil
         end)
@@ -1515,6 +1753,7 @@ function VendorList:CreateRow(slot, parent, isProxy)
     local separator = row:CreateTexture(nil, 'BACKGROUND', nil, 3)
     separator:SetHeight(1)
     separator:SetColorTexture(1, 1, 1, 0.08)
+    separator:Hide()
     local quantity = CreateFrame('Button', nil, row)
     quantity:SetSize(QUANTITY_BUTTON_WIDTH, math.min(22, self.rowHeight - 2))
     quantity:SetPoint('RIGHT', row, 'RIGHT', 0, 0)
@@ -1522,10 +1761,16 @@ function VendorList:CreateRow(slot, parent, isProxy)
         quantity:RegisterForClicks('LeftButtonUp')
         quantity:SetScript('OnMouseDown', function() row.mouseDownIdentity = row.identity end)
     end
-    quantity:SetNormalTexture('Interface\\PaperDollInfoFrame\\UI-GearManager-FlyoutButton')
-    quantity:SetHighlightTexture('Interface\\PaperDollInfoFrame\\UI-GearManager-FlyoutButton')
-    quantity:GetNormalTexture():SetTexCoord(0.15625, 0.5, 0.84375, 0.5, 0.15625, 0, 0.84375, 0)
-    quantity:GetHighlightTexture():SetTexCoord(0.15625, 1, 0.84375, 1, 0.15625, 0.5, 0.84375, 0.5)
+    local quantityGradient = row:CreateTexture(nil, 'BACKGROUND', nil, 3)
+    ApplyQuantityGlowColor(quantityGradient, ns:GetSettings('vendorList'))
+    local quantityFade = row:CreateMaskTexture()
+    quantityFade:SetAtlas(QUANTITY_GRADIENT_ATLAS, false)
+    quantityFade:SetRotation(math.pi / 2)
+    quantityFade:SetAllPoints(quantityGradient)
+    quantityGradient:AddMaskTexture(quantityFade)
+    quantityGradient:AddMaskTexture(row.StatusMask)
+    quantityGradient:Hide()
+    row.QuantityGradient = quantityGradient
     if not isProxy then
         quantity:SetScript('OnClick', function(button)
             local downIdentity = row.mouseDownIdentity
@@ -1608,12 +1853,11 @@ function VendorList:CreateRow(slot, parent, isProxy)
         end)
         star:SetScript('OnLeave', function(button)
             if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
-            UpdateItemHighlight(self, row)
         end)
         row:EnableMouse(true)
         if row.SetMouseClickEnabled then row:SetMouseClickEnabled(false) end
-        local function RefreshFavoriteHover()
-            UpdateItemHighlight(self, row)
+        local function RefreshFavoriteHover(target)
+            RefreshRowHover(self, row, target)
         end
         local function HookFavoriteHover(target)
             if not target then return end
@@ -1653,6 +1897,7 @@ end
 function VendorList:RenderEntry(row, entry, displayIndex)
     local button = row.ItemButton
     if row.identity ~= entry.key then
+        ClearHoveredRow(self, row)
         CancelBinding(button)
         row.identity = entry.key
     end
@@ -1667,8 +1912,10 @@ function VendorList:RenderEntry(row, entry, displayIndex)
         and not C_MerchantFrame.IsMerchantItemRefundable(sourceIndex) or false
     row.Quantity.itemButton = button
     local maxStack = not entry.buyback and GetMerchantItemMaxStack(sourceIndex) or 0
-    row.Quantity:SetShown(maxStack and maxStack > 1 or false)
-    row.Quantity:SetEnabled(maxStack and maxStack > 1 or false)
+    local adjustableQuantity = maxStack and maxStack > 1 or false
+    row.Quantity:SetShown(adjustableQuantity)
+    row.Quantity:SetEnabled(adjustableQuantity)
+    row.QuantityGradient:SetShown(adjustableQuantity)
     row.BuyArea:ClearAllPoints()
     row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
     row.BuyArea:SetPoint('BOTTOMRIGHT', row.Quantity:IsShown() and row.Quantity or row,
@@ -1683,7 +1930,7 @@ function VendorList:RenderEntry(row, entry, displayIndex)
     if button.Count then button.Count:Hide() end
     if button.Stock then button.Stock:Hide() end
     MerchantFrameItem_UpdateQuality(row, entry.link, info.isBound)
-    ApplyItemButtonRegionLayout(row, button.IconBorder, self.iconSize / row.nativeItemButtonWidth)
+    ApplyItemButtonRegionLayout(row, button.IconBorder, row.displayedIconSize / row.nativeItemButtonWidth)
     if button.IconQuestTexture then
         if TEXTURE_ITEM_QUEST_BANG then button.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG) end
         button.IconQuestTexture:SetShown(not not info.isQuestStartItem)
@@ -1990,16 +2237,19 @@ function VendorList:Render(reorderRequest)
             self:RenderEntry(row, entry, displayIndex)
             if rowsByKey then rowsByKey[entry.key] = row end
         else
+            ClearHoveredRow(self, row)
             row.ItemButton.hasItem = nil
             row.Quantity.itemButton = nil
             row.identity, row.displayIndex, row.boundEntry = nil, displayIndex, nil
             row.Quantity:Hide()
+            row.QuantityGradient:Hide()
             BindItemTint(self, row, nil)
             row:Hide()
         end
     end
     for slot = visible + 1, #self.rows do
         local row = self.rows[slot]
+        ClearHoveredRow(self, row)
         CancelBinding(row.ItemButton)
         BindItemTint(self, row, nil)
         row.displayIndex, row.boundEntry = nil, nil
@@ -2123,6 +2373,7 @@ function VendorList:CreateList()
     child:SetSize(scroll:GetWidth(), 1)
     scroll:SetScrollChild(child)
     scroll:SetScript('OnVerticalScroll', function(_, offset)
+        ClearHoveredRow(self)
         scroll:SetVerticalScroll(offset)
         if self.internalScrollUpdate then return end
         if scrollbar and scrollbar.zTweaksUpdateEndStates then scrollbar.zTweaksUpdateEndStates(offset) end
@@ -2130,6 +2381,7 @@ function VendorList:CreateList()
     end)
     scroll:EnableMouseWheel(true)
     scroll:SetScript('OnMouseWheel', function(_, delta)
+        ClearHoveredRow(self)
         local maxScroll = math.max(0, self.count * self.rowPitch - scroll:GetHeight())
         local value = math.max(0, math.min(maxScroll, scroll:GetVerticalScroll() - delta * self.rowPitch * 2))
         local bar = scroll.ScrollBar or _G[scroll:GetName() .. 'ScrollBar']
@@ -2137,6 +2389,9 @@ function VendorList:CreateList()
         scroll:SetVerticalScroll(value)
         if bar and bar.zTweaksUpdateEndStates then bar.zTweaksUpdateEndStates(value) end
         self:Render()
+    end)
+    scroll:HookScript('OnLeave', function()
+        if not scroll:IsMouseOver() then ClearHoveredRow(self) end
     end)
 
     local searchTemplate = type(DoesTemplateExist) == 'function'
@@ -2208,6 +2463,7 @@ function VendorList:RestoreGrid()
 end
 
 function VendorList:Stop()
+    ClearHoveredRow(self)
     self:CancelReorderTransition()
     local wasActive = self.active
     self.active, self.pending, self.pendingRebuild, self.pendingRefilter = false, nil, nil, nil
@@ -2282,6 +2538,25 @@ function VendorList:Refresh(rebuild, refilter)
 end
 
 function VendorList:OnSettingsChanged(setting)
+    if setting == 'tooltipAnchorPoint' or setting == 'tooltipRelativePoint' then return end
+    if setting == 'quantityHighlightColor' or setting == 'quantityHighlightOpacity' then
+        local settings = ns:GetSettings('vendorList')
+        for _, row in ipairs(self.rows) do ApplyQuantityGlowColor(row.QuantityGradient, settings) end
+        for _, proxy in ipairs(self.reorderProxies or {}) do
+            ApplyQuantityGlowColor(proxy.QuantityGradient, settings)
+        end
+        return
+    end
+    local statusStyle = setting:match('^(%a+)HighlightColor$') or setting:match('^(%a+)HighlightOpacity$')
+    if ROW_STATUS_STYLES[statusStyle] then
+        for _, row in ipairs(self.rows) do
+            if row.statusStyle == statusStyle then ApplyRowStatusStyle(row, statusStyle) end
+        end
+        for _, proxy in ipairs(self.reorderProxies or {}) do
+            if proxy.statusStyle == statusStyle then ApplyRowStatusStyle(proxy, statusStyle) end
+        end
+        return
+    end
     if setting == 'favoriteHighlightColor' or setting == 'favoriteHighlightOpacity'
         or setting == 'reagentHighlightColor' or setting == 'reagentHighlightOpacity' then
         self:RefreshItemHighlights()

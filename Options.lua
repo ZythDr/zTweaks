@@ -1,23 +1,19 @@
 local _, ns = ...
 
 local function CreateVendorHighlightOptions(panel, top)
-    top = top or -373
     local heading = panel:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
     heading:SetPoint('TOPLEFT', 18, top)
-    heading:SetText('Row Highlights')
-    local opacityLabel = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
-    opacityLabel:SetPoint('TOPLEFT', 188, top)
-    opacityLabel:SetText('Opacity')
+    heading:SetText('Row colors and opacity')
 
-    local function AddHighlight(label, key, name, y)
+    local function AddHighlight(label, key, name, x, y)
         local colorSetting, opacitySetting = key .. 'HighlightColor', key .. 'HighlightOpacity'
         local caption = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlight')
-        caption:SetPoint('TOPLEFT', 18, y - 5)
+        caption:SetPoint('TOPLEFT', x, y - 5)
         caption:SetText(label)
 
         local swatch = CreateFrame('Button', name .. 'Swatch', panel, 'ColorSwatchTemplate')
         swatch:SetSize(24, 24)
-        swatch:SetPoint('TOPLEFT', 144, y)
+        swatch:SetPoint('TOPLEFT', x + 106, y)
         local function ShowColor(color)
             swatch:SetColorRGB(color[1], color[2], color[3])
         end
@@ -38,8 +34,8 @@ local function CreateVendorHighlightOptions(panel, top)
         end)
 
         local slider = CreateFrame('Slider', name .. 'Opacity', panel, 'OptionsSliderTemplate')
-        slider:SetPoint('TOPLEFT', 188, y - 4)
-        slider:SetWidth(145)
+        slider:SetPoint('TOPLEFT', x + 138, y - 4)
+        slider:SetWidth(74)
         slider:SetMinMaxValues(0, 1)
         slider:SetValueStep(.01)
         if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
@@ -62,8 +58,13 @@ local function CreateVendorHighlightOptions(panel, top)
         RefreshOpacity()
     end
 
-    AddHighlight('Favorites', 'favorite', 'zTweaksVendorFavoriteHighlight', top - 24)
-    AddHighlight('Recipe reagents', 'reagent', 'zTweaksVendorReagentHighlight', top - 60)
+    AddHighlight('Favorites', 'favorite', 'zTweaksVendorFavoriteHighlight', 18, top - 24)
+    AddHighlight('Recipe reagents', 'reagent', 'zTweaksVendorReagentHighlight', 18, top - 56)
+    AddHighlight('Unusable', 'unusable', 'zTweaksVendorUnusableHighlight', 18, top - 88)
+    AddHighlight('Brighter rows', 'normal', 'zTweaksVendorNormalHighlight', 278, top - 24)
+    AddHighlight('Darker rows', 'alternate', 'zTweaksVendorAlternateHighlight', 278, top - 56)
+    AddHighlight('Sold out', 'soldOut', 'zTweaksVendorSoldOutHighlight', 278, top - 88)
+    AddHighlight('Quantity glow', 'quantity', 'zTweaksVendorQuantityHighlight', 18, top - 120)
 end
 
 function ns:InitializeOptions()
@@ -644,13 +645,67 @@ function ns:InitializeOptions()
     reorderAnimation:SetScript('OnLeave', GameTooltip_Hide)
     RefreshVendorReorderAnimation()
 
+    local tooltipAnchorHeading = vendorPanel:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
+    tooltipAnchorHeading:SetPoint('TOPLEFT', 18, -222)
+    tooltipAnchorHeading:SetText('Tooltip position')
+    local tooltipAnchorChoices = {
+        {'TOPLEFT', 'Top Left'}, {'TOP', 'Top'}, {'TOPRIGHT', 'Top Right'},
+        {'LEFT', 'Left'}, {'CENTER', 'Center'}, {'RIGHT', 'Right'},
+        {'BOTTOMLEFT', 'Bottom Left'}, {'BOTTOM', 'Bottom'}, {'BOTTOMRIGHT', 'Bottom Right'},
+    }
+    local function CreateTooltipAnchorDropdown(name, label, setting, x, description)
+        local caption = vendorPanel:CreateFontString(name .. 'Label', 'ARTWORK', 'GameFontHighlight')
+        caption:SetPoint('TOPLEFT', x, -246)
+        caption:SetText(label)
+
+        local dropdown = CreateFrame('DropdownButton', name, vendorPanel, 'WowStyle1DropdownTemplate')
+        dropdown:SetPoint('TOPLEFT', x, -264)
+        dropdown:SetSize(180, 25)
+
+        local function Refresh()
+            local selected = ns:GetSettings('vendorList')[setting]
+            for _, choice in ipairs(tooltipAnchorChoices) do
+                if choice[1] == selected then
+                    dropdown:OverrideText(choice[2])
+                    return
+                end
+            end
+            dropdown:OverrideText(tooltipAnchorChoices[1][2])
+        end
+        dropdown:SetupMenu(function(_, menu)
+            for _, choice in ipairs(tooltipAnchorChoices) do
+                local key, display = choice[1], choice[2]
+                menu:CreateRadio(display,
+                    function() return ns:GetSettings('vendorList')[setting] == key end,
+                    function()
+                        ns:SetSetting('vendorList', setting, key)
+                        Refresh()
+                    end, key)
+            end
+        end)
+        dropdown:SetScript('OnShow', Refresh)
+        dropdown:SetScript('OnEnter', function(button)
+            GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
+            GameTooltip:SetText(label)
+            GameTooltip:AddLine(description, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        dropdown:SetScript('OnLeave', GameTooltip_Hide)
+        Refresh()
+        return dropdown
+    end
+    CreateTooltipAnchorDropdown('zTweaksVendorTooltipAnchorPoint', 'Tooltip corner',
+        'tooltipAnchorPoint', 18, 'Choose which tooltip corner attaches to the vendor row.')
+    CreateTooltipAnchorDropdown('zTweaksVendorTooltipRowPoint', 'Row corner',
+        'tooltipRelativePoint', 216, 'Choose the point on the vendor row that the tooltip attaches to.')
+
     local function UpdateVendorSizeControls()
         local enabled = ns:GetSettings('vendorList').sizeOverride == true
         zTweaksVendorItemTextSizeSlider:SetEnabled(enabled)
         zTweaksVendorCurrencySizeSlider:SetEnabled(enabled)
     end
     local vendorSizeToggle = Check(vendorPanel, 'zTweaksVendorSizeOverrideToggle',
-        'Override Vendor Text & Currency Sizes', 'vendorList', 'sizeOverride', -230,
+        'Override Vendor Text & Currency Sizes', 'vendorList', 'sizeOverride', -296,
         'Enable separate item-name and price sizing for vendor rows. Coin and alternate-currency icons scale with the currency text size.')
     vendorSizeToggle:SetScript('OnClick', function(button)
         ns:SetSetting('vendorList', 'sizeOverride', button:GetChecked() == true)
@@ -688,15 +743,15 @@ function ns:InitializeOptions()
         return slider
     end
     zTweaksVendorItemTextSizeSlider = VendorSizeSlider('zTweaksVendorItemTextSizeSlider',
-        'Item Name Size', 'itemTextSize', -266, -290)
+        'Item Name Size', 'itemTextSize', -332, -356)
     zTweaksVendorCurrencySizeSlider = VendorSizeSlider('zTweaksVendorCurrencySizeSlider',
-        'Currency Size', 'currencySize', -322, -346)
+        'Currency Size', 'currencySize', -388, -412)
     UpdateVendorSizeControls()
 
     local vendorNote = vendorPanel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
-    vendorNote:SetPoint('TOPLEFT', 18, -376)
+    vendorNote:SetPoint('TOPLEFT', 18, -442)
     vendorNote:SetText('Search and all item filters are available directly on the vendor window. Custom sizing is off by default.')
-    CreateVendorHighlightOptions(vendorPanel, -410)
+    CreateVendorHighlightOptions(vendorPanel, -476)
 
     Check(craftingPanel, 'zTweaksCraftingToggle', 'Enable Crafting Features',
         'crafting', 'enabled', -76,
