@@ -3,6 +3,14 @@ local root = arg[1] or '.'
 local frames, hooks, timers = {}, {}, {}
 local methods = {}
 function GetTime() return 100 end
+EventRegistry={callbacks={}}
+function EventRegistry:RegisterCallback(name,callback,owner)
+    self.callbacks[name]=self.callbacks[name] or {}
+    self.callbacks[name][owner]=callback
+end
+function EventRegistry:TriggerEvent(name,...)
+    for owner,callback in pairs(self.callbacks[name] or {}) do callback(owner,...) end
+end
 function wipe(t) for k in pairs(t) do t[k] = nil end; return t end
 local radialTextureAPIAvailable, radialTextureCreationFails = false, false
 local nativeStatusBarRadialAvailable = true
@@ -94,14 +102,47 @@ function methods:CreateAnimationGroup()
     end
     function group:SetLooping(value) self.looping=value end
     function group:SetToFinalAlpha(value) self.toFinalAlpha=value end
+    function group:Play()
+        self.playing=true
+        self.playCount=(self.playCount or 0)+1
+        local owner=self:GetParent()
+        for _,animation in ipairs(self.animations) do
+            if animation.animationType=='Translation' then
+                owner.transientTranslationOffset={animation.offsetX or 0,animation.offsetY or 0}
+            end
+        end
+    end
     function group:Restart() self.restartCount=(self.restartCount or 0)+1;self.playing=true end
-    function group:Stop() self.playing=false end
+    function group:Stop()
+        self.playing=false
+        self.stopCount=(self.stopCount or 0)+1
+        local owner=self:GetParent()
+        if owner then owner.transientTranslationOffset=nil end
+    end
     function group:IsPlaying() return self.playing==true end
+    function group:Finish()
+        if not self.playing then return end
+        self.playing=false
+        local owner=self:GetParent()
+        if owner then owner.transientTranslationOffset=nil end
+        for _,animation in ipairs(self.animations) do
+            if animation.animationType=='Alpha' and animation.toAlpha~=nil then
+                local target=animation.target or owner
+                if target and target.SetAlpha then target:SetAlpha(animation.toAlpha) end
+            end
+        end
+        if self.scripts.OnFinished then self.scripts.OnFinished(self) end
+    end
     return group
 end
 function methods:SetTarget(target) self.target=target end
+function methods:SetOrder(value) self.order=value end
 function methods:SetDuration(value) self.duration=value end
+function methods:SetStartDelay(value) self.startDelay=value end
+function methods:SetOffset(x,y) self.offsetX,self.offsetY=x,y end
 function methods:SetSmoothing(value) self.smoothing=value end
+function methods:SetDegrees(value) self.degrees=value end
+function methods:SetOrigin(point,x,y) self.origin,self.originX,self.originY=point,x,y end
 function methods:SetFromAlpha(value) self.fromAlpha=value end
 function methods:SetToAlpha(value) self.toAlpha=value end
 function methods:SetFlipBookRows(value) self.flipBookRows=value end
@@ -203,7 +244,13 @@ function methods:SetDataProvider(provider, retain)
     end
 end
 function methods:SetLabelFontColors(color) self.labelFontColor=color end
-function methods:IsMouseOver() return self.mouseOver==true end
+function methods:IsMouseOver(offsetTop,offsetBottom,offsetLeft,offsetRight)
+    assert(offsetTop==nil or type(offsetTop)=='number','IsMouseOver offsets must be numeric')
+    assert(offsetBottom==nil or type(offsetBottom)=='number','IsMouseOver offsets must be numeric')
+    assert(offsetLeft==nil or type(offsetLeft)=='number','IsMouseOver offsets must be numeric')
+    assert(offsetRight==nil or type(offsetRight)=='number','IsMouseOver offsets must be numeric')
+    return self.mouseOver==true
+end
 for _,m in ipairs({'SetFontObject','SetAutoFocus','SetCursorPosition','SetMaxLines','SetWordWrap','SetJustifyH','SetJustifyV','SetDesaturated','EnableMouseWheel'}) do methods[m]=function() end end
 function methods:RegisterForDrag(...) self.dragButtons={...} end
 function CreateColor(r,g,b,a) return {r=r,g=g,b=b,a=a} end
@@ -229,7 +276,16 @@ function CreateFrame(kind,name,parent,template)
     end
     if template=='MerchantItemTemplate' then
         f.Name=frame(name..'Name',f);f.Name:SetSize(100,16);f.Name:SetFont('Fonts\\FRIZQT__.TTF',12);f.SlotTexture=frame(name..'SlotTexture',f)
-        f.ItemButton=frame(name..'ItemButton',f);f.ItemButton:SetSize(32,32);f.ItemButton.IconQuestTexture=frame(nil,f.ItemButton);f.ItemButton.Icon=frame(nil,f.ItemButton);f.ItemButton.Count=frame(nil,f.ItemButton);f.ItemButton.Stock=frame(nil,f.ItemButton)
+        f.ItemButton=frame(name..'ItemButton',f);f.ItemButton:SetSize(32,32)
+        f.ItemButton.IconQuestTexture=frame(nil,f.ItemButton);f.ItemButton.IconQuestTexture:SetSize(32,32);f.ItemButton.IconQuestTexture:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',0,0)
+        f.ItemButton.Icon=frame(nil,f.ItemButton);f.ItemButton.Icon:SetSize(30,30);f.ItemButton.Icon:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',1,-1);f.ItemButton.Icon:SetPoint('BOTTOMRIGHT',f.ItemButton,'BOTTOMRIGHT',-1,1)
+        f.ItemButton.IconBorder=frame(nil,f.ItemButton);f.ItemButton.IconBorder:SetSize(36,36);f.ItemButton.IconBorder:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton.Count=frame(nil,f.ItemButton);f.ItemButton.Stock=frame(nil,f.ItemButton)
+        f.ItemButton:SetNormalTexture('merchant-normal');f.ItemButton.normalTexture:SetSize(64,64);f.ItemButton.normalTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton:SetPushedTexture('merchant-pushed');f.ItemButton.pushedTexture:SetSize(64,64);f.ItemButton.pushedTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton:SetHighlightTexture('merchant-highlight');f.ItemButton.highlightTexture:SetSize(64,64);f.ItemButton.highlightTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton.Cooldown=frame(nil,f.ItemButton);f.ItemButton.Cooldown:SetSize(32,32);f.ItemButton.Cooldown:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton.Cooldown.Overlay=frame(nil,f.ItemButton.Cooldown);f.ItemButton.Cooldown.Overlay:SetSize(12,10);f.ItemButton.Cooldown.Overlay:SetPoint('BOTTOMRIGHT',f.ItemButton.Cooldown,'BOTTOMRIGHT',0,0)
         frame(name..'NameFrame',f);frame(name..'MoneyFrame',f)
         for _,coin in ipairs({'Gold','Silver','Copper'}) do
             local buttonName=name..'MoneyFrame'..coin..'Button'
@@ -247,6 +303,9 @@ function CreateFrame(kind,name,parent,template)
         end
     end
     if template=='InterfaceOptionsCheckButtonTemplate' then f.Text=frame(nil,f) end
+    if template=='ColorSwatchTemplate' then
+        function f:SetColorRGB(r,g,b) self.swatchColor={r,g,b} end
+    end
     if template=='EditModeSettingCheckboxTemplate' then
         f.Label, f.Button = frame(nil,f), frame(nil,f)
     end
@@ -263,6 +322,11 @@ function CreateFrame(kind,name,parent,template)
         end
     end
     if template=='BasicFrameTemplateWithInset' then f.TitleText=frame(nil,f) end
+    if template=='LargeSideTabButtonTemplate' then
+        f.Icon=f:CreateTexture(nil,'ARTWORK')
+        function f:SetFillToInterior(value) self.fillToInterior=value end
+        function f:SetCustomOnMouseUpHandler(callback) self:SetScript('OnMouseUp',callback) end
+    end
     if template=='FauxScrollFrameTemplate' then f.ScrollBar=frame(name..'ScrollBar',f) end
     if template=='InputBoxTemplate' then f:SetSize(140,20) end
     if template=='LootHistoryElementTemplate' then
@@ -310,10 +374,24 @@ function hooksecurefunc(target,method,fn)
     end
 end
 local function runHooks(name) for _,fn in ipairs(hooks[name] or {}) do fn() end end
-local instantItemIcons={}
-C_Item={GetItemInfoInstant=function(link) local id=tonumber(tostring(link):match('item:(%d+)')) or tonumber(link);return id,'','','',instantItemIcons[id],id==40 and 9 or 4,id==40 and 1 or 3 end,GetItemSubClassInfo=function() return 'Alchemy' end}
-C_TooltipInfo={GetHyperlink=function(link) _G.scanCount=(_G.scanCount or 0)+1;return {lines={{leftText=_G.tooltipText or 'Classes: Warrior'}}} end}
-ITEM_CLASSES_ALLOWED='Classes: %s';UNIT_CLASS_NAMES_MALE={};LOCALIZED_CLASS_NAMES_MALE={WARRIOR='Warrior',DRUID='Druid'}
+local instantItemIcons, instantItemRules, tooltipResponses = {}, {}, {}
+local profileClockMS = 0
+function debugprofilestop() return profileClockMS end
+local function testItemID(link) return tonumber(tostring(link):match('item:(%d+)')) or tonumber(link) end
+C_Item={GetItemInfoInstant=function(link)
+    local id=testItemID(link);local rule=instantItemRules[id]
+    if rule then return id,rule.itemType or '',rule.subName or '',rule.equipLocation or '',instantItemIcons[id],rule.classID,rule.subclassID end
+    return id,'','','',instantItemIcons[id],id==40 and 9 or 4,id==40 and 1 or 3
+end,GetItemSubClassInfo=function() return 'Alchemy' end}
+C_TooltipInfo={GetHyperlink=function(link)
+    _G.scanCount=(_G.scanCount or 0)+1
+    profileClockMS=profileClockMS+(_G.tooltipProfileCostMS or 0)
+    local response=tooltipResponses[testItemID(link)]
+    if type(response)=='function' then return response(link) end
+    if response~=nil then return response end
+    return {lines={{leftText=_G.tooltipText or 'Classes: Warrior'}}}
+end}
+ITEM_CLASSES_ALLOWED='Classes: %s';UNIT_CLASS_NAMES_MALE={};LOCALIZED_CLASS_NAMES_MALE={WARRIOR='Warrior',DRUID='Druid',ROGUE='Rogue',MAGE='Mage'}
 local knownProfessions={}
 local playerClass='DRUID'
 function UnitClass() return playerClass, playerClass end
@@ -448,7 +526,12 @@ function SetMoneyFrameColor() end
 function SetItemButtonTexture(b,t) b.texture=t end
 function SetItemButtonCount(b,n) b.count=n end
 function SetItemButtonStock(b,n) b.stock=n end
-function MerchantFrameItem_UpdateQuality() end
+function MerchantFrameItem_UpdateQuality(row)
+    local border=row and row.ItemButton and row.ItemButton.IconBorder
+    if border then
+        border:SetSize(36,36);border:ClearAllPoints();border:SetPoint('CENTER',row.ItemButton,'CENTER')
+    end
+end
 local clicks={}
 function IsModifiedClick() return false end
 function MerchantItemButton_OnClick(b,mouse) clicks[#clicks+1]={b:GetID(),MerchantFrame.selectedTab,mouse} end
@@ -556,7 +639,14 @@ function editModeLib:IsInEditMode() return self.editing end
 function editModeLib:GetActiveLayoutName() return self.currentLayout end
 ns.LibEditMode=editModeLib
 load('Modules/VendorFilters.lua');load('Modules/VendorList.lua');load('Modules/Crafting.lua');loadOptional('Modules/EditModeTweaks.lua');load('Modules/StatusBarSatin.lua');loadOptional('Modules/StatusBars.lua');loadOptional('Modules/CooldownBars.lua');load('Modules/LootRollStyles.lua');loadOptional('Modules/LootRolls.lua');loadOptional('Modules/AddonCompartment.lua');loadOptional('Modules/AddonCompartmentOptions.lua')
-load('Modules/LootFeedStyles.lua');load('Modules/LootFeed.lua');load('Modules/LootHistory.lua');load('Modules/LootHistoryWindow.lua');load('Options.lua')
+load('Modules/LootFeedStyles.lua');load('Modules/LootFeed.lua');load('Modules/LootHistory.lua');load('Modules/LootHistoryWindow.lua')
+function IsInGroup() return false end
+function IsInRaid() return false end
+function GetNormalizedRealmName() return 'TestRealm' end
+function UnitFullName() return 'Tester', 'TestRealm' end
+if not UnitClass then function UnitClass() return 'Mage', 'MAGE' end end
+loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
+load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('Options.lua')
 local function event(e,...)
     for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end
 end
@@ -568,6 +658,34 @@ local function test(name,fn)
     if requestedTest and requestedTest~=name then return end
     fn();n=n+1;print('PASS '..name)
 end
+test('Camelot TOC loads each file once in dependency order',function()
+    local toc=assert(io.open(root..'/zTweaks_Camelot.toc','r'))
+    local order,last,index={},nil,0
+    for line in toc:lines() do
+        local path=line:match('^%s*(.-)%s*$')
+        if path~='' and path:sub(1,1)~='#' then
+            path=path:gsub('\\','/')
+            assert(not order[path],'duplicate TOC entry: '..path)
+            local file=assert(io.open(root..'/'..path,'r'),'missing TOC file: '..path)
+            file:close()
+            index=index+1
+            order[path]=index
+            last=path
+        end
+    end
+    toc:close()
+    local function before(first,second)
+        assert(order[first] and order[second] and order[first]<order[second],first..' must load before '..second)
+    end
+    before('Modules/AddonCompartment.lua','Modules/AddonCompartmentOptions.lua')
+    before('Modules/AddonCompartmentOptions.lua','Options.lua')
+    before('Modules/WaylaidMaterials.lua','Modules/WaylaidCosts.lua')
+    before('Modules/WaylaidCosts.lua','Options.lua')
+    assert(not order['Modules/WorldMapPingStore.lua'] and not order['Modules/WorldMapPings.xml'])
+    before('Modules/WorldMapPings.lua','Modules/WorldMapPingsOptions.lua')
+    before('Modules/WorldMapPingsOptions.lua','Options.lua')
+    eq(last,'Options.lua')
+end)
 test('libEditModeLoadsBeforeModulesAndRetainsLicense',function()
     local f=assert(io.open(root..'/zTweaks_Camelot.toc','r'))
     local toc=f:read('*a');f:close()
@@ -583,8 +701,22 @@ end)
 zTweaksDB={modules={auctionResolver={enabled=true},statusBars={enabled=true,widthPercent=50,barHeight=6,xpFormat='current',showRestedXP=true,showQuestXP=true}}}
 zTweaksCharDB={}
 event('ADDON_LOADED','zTweaks');event('PLAYER_LOGIN')
+test('WorldMap Pins uses the existing profile and settings category',function()
+    local settings=ns:GetSettings('worldMapPings')
+    eq(settings.enabled,true)
+    eq(settings.broadcast,false)
+    eq(settings.autoAccept,false)
+    eq(settings.protectPersonalWaypoint,true)
+    eq(settings.shareBinding,'')
+    SlashCmdList.ZTWEAKS('pins')
+    eq(openedCategory,ns.settingsCategories.worldMapPings:GetID())
+    SlashCmdList.ZTWEAKS('pings')
+    eq(openedCategory,ns.settingsCategories.worldMapPings:GetID())
+end)
 local v=ns.modules.vendorList
 assert(v,'Vendor List feature must be registered separately')
+local vendorReorderDefault=ns:GetSettings('vendorList').reorderAnimation
+ns:GetSettings('vendorList').reorderAnimation='off'
 local crafting=ns.modules.crafting
 assert(crafting,'Crafting recipe styling must be registered as its own module')
 local statusBars=assert(ns.modules.statusBars,'native Status Bars controls must be registered')
@@ -2690,6 +2822,1566 @@ test('merchant list viewport uses the requested expanded offset',function()
 end)
 test('compact list places the price beside a single-line item name',function()
     local row=v.rows[1];eq(row:GetHeight(),24);eq(row.Name.points[1][1],'LEFT');eq(row.Name.points[2][2],_G[row:GetName()..'MoneyFrame']);eq(row.ItemButton.Count:IsShown(),false)
+    eq(row.ItemButton:GetWidth(),v.iconSize,'merchant item button uses the displayed icon dimensions directly')
+    eq(row.ItemButton:GetHeight(),v.iconSize,'merchant item button height matches its displayed icon')
+    eq(row.ItemButton.scale or 1,1,'the item button does not add a child scale transform')
+    near(row.ItemButton.Icon:GetWidth(),v.iconSize * 30 / 32,'icon artwork preserves its original inset proportion')
+    near(row.ItemButton.IconQuestTexture:GetWidth(),v.iconSize,'quest overlay follows the resized icon')
+    near(row.ItemButton.IconBorder:GetWidth(),36 * v.iconSize / 32,'quality border follows the resized icon')
+    near(row.ItemButton:GetNormalTexture():GetWidth(),64 * v.iconSize / 32,'native button artwork preserves its proportions')
+    near(row.ItemButton.Cooldown:GetWidth(),v.iconSize,'nested button frames follow the resized icon')
+    near(row.ItemButton.Cooldown.Overlay:GetWidth(),12 * v.iconSize / 32,'nested button artwork keeps its scale')
+end)
+test('vendor hover highlight covers the row background and resets when rows are reused',function()
+    local row=v.rows[1]
+    local oldHeight=v.rowHeight
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldUsability={}
+    for _,entry in ipairs(v.entries) do oldUsability[entry]=entry.info.isUsable end
+    local highlight=row.BuyAreaHighlight
+    eq(highlight:GetParent(),row,'hover highlight is layered with the full row background')
+    eq(highlight.drawLayer,'BACKGROUND')
+    eq(highlight.drawSubLevel,2,'hover overlay draws above static and animated item tints')
+    eq(highlight.allPoints,row.StatusBackground,'hover coverage exactly matches the row background')
+    near(highlight.color[1],1);near(highlight.color[2],1);near(highlight.color[3],1)
+    near(highlight.color[4],0.08,'the existing subtle white hover opacity is retained')
+    eq(highlight:IsShown(),false,'pooled rows begin without a stale hover overlay')
+
+    local settings=ns:GetSettings('vendorList')
+    local function CheckState(entry,favorite,reagent,unusable,label)
+        assert(entry and entry.itemID,label..' should have a test item ID')
+        entry.info.isUsable=not unusable
+        zTweaksCharDB.vendorFavorites=favorite and {[entry.itemID]=true} or {}
+        v.selectedRecipeReagents=reagent and {[entry.itemID]=true} or {}
+        v.trackedRecipeReagents={}
+        row.mouseOver=true
+        v:RenderEntry(row,entry,1)
+        row.scripts.OnEnter(row)
+        eq(highlight:IsShown(),true,label..' uses the same full-row hover overlay')
+        if unusable then eq(row.statusStyle,'unusable',label..' retains the red status background') end
+        near(highlight.color[4],0.08,label..' retains the same subtle overlay opacity')
+        if reagent then
+            eq(row.ItemTint:IsShown(),true)
+            near(row.ItemTint.color[1],settings.reagentHighlightColor[1],label..' keeps the reagent tint')
+        elseif favorite then
+            eq(row.ItemTint:IsShown(),true)
+            near(row.ItemTint.color[1],settings.favoriteHighlightColor[1],label..' keeps the favorite tint')
+        end
+        row.mouseOver=false
+        row.scripts.OnLeave(row)
+        eq(highlight:IsShown(),false,label..' clears hover after leaving')
+    end
+    CheckState(v.visibleEntries[1],false,false,false,'ordinary item')
+    CheckState(v.visibleEntries[2],true,false,false,'favorite item')
+    CheckState(v.visibleEntries[3],false,true,false,'recipe reagent')
+    CheckState(v.visibleEntries[4],false,false,true,'unusable item')
+    CheckState(v.visibleEntries[5],true,true,true,'unusable favorite recipe reagent')
+    eq(row.statusStyle,'unusable','the red unusable background remains active under the overlay')
+    near(row.ItemTint.color[1],settings.reagentHighlightColor[1],
+        'the temporary recipe tint remains the priority on a favorite unusable item')
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    for entry,usable in pairs(oldUsability) do entry.info.isUsable=usable end
+    row.mouseOver=false
+    v:Refresh(true)
+    eq(highlight:IsShown(),false,'refreshing a rebound row clears hover')
+
+    local statusColor={table.unpack(row.StatusBackground.color)}
+    v:SetRowHeight(36)
+    eq(row:GetHeight(),36)
+    eq(highlight.allPoints,row.StatusBackground,'the overlay remains flush after row resizing')
+    for i=1,4 do near(row.StatusBackground.color[i],statusColor[i],
+        'hover styling preserves the row state color and opacity') end
+
+    row.mouseOver=false
+    row.scripts.OnLeave(row)
+    eq(highlight:IsShown(),false,'leaving the row clears the overlay')
+    row.mouseOver=true
+    row.scripts.OnEnter(row)
+    row.mouseOver=false
+    row:Hide()
+    v:RenderEntry(row,v.visibleEntries[1],1)
+    eq(highlight:IsShown(),false,'rebinding a pooled row clears its old hover state')
+
+    local proxy=v:CreateRow(#v.rows+1,v.child,true)
+    proxy.mouseOver=true
+    v:RenderEntry(proxy,v.visibleEntries[1],1)
+    eq(proxy.BuyAreaHighlight:IsShown(),false,'non-interactive animation proxies do not show hover overlays')
+    proxy:Hide()
+
+    v:SetRowHeight(oldHeight)
+    v:Refresh(true)
+end)
+test('vendor favorites use pooled stars and character item IDs',function()
+    local row=v.rows[1]
+    local star=row.FavoriteStar
+    local previousClicks=#clicks
+    eq(star:GetWidth(),15);eq(star:GetHeight(),14.25)
+    eq(star:IsShown(),false);eq(row.ItemTint:IsShown(),false)
+    row.mouseOver=true
+    row.BuyArea.scripts.OnEnter(row.BuyArea)
+    eq(star:IsShown(),true);eq(star.Icon:GetAtlas(),'tradeskills-star-off')
+    row.BuyArea.scripts.OnLeave(row.BuyArea)
+    eq(star:IsShown(),true,'moving from the row to the star keeps it visible')
+    star.scripts.OnEnter(star)
+    eq(GameTooltip.title,'Add to favorites')
+    star.scripts.OnClick(star,'RightButton')
+    eq(zTweaksCharDB.vendorFavorites,nil)
+    star.scripts.OnClick(star,'LeftButton')
+    eq(GameTooltip.title,'Remove from favorites')
+    eq(zTweaksCharDB.vendorFavorites[1],true)
+    eq(star.Icon:GetAtlas(),'tradeskills-star')
+    row.mouseOver=false
+    star.scripts.OnLeave(star)
+    eq(star:IsShown(),true);eq(row.ItemTint:IsShown(),true)
+    eq(#clicks,previousClicks,'favorite clicks cannot purchase or link an item')
+    row.mouseOver=true
+    star.scripts.OnEnter(star)
+    row.mouseOver=false
+    v.scroll.scripts.OnVerticalScroll(v.scroll,240)
+    eq(row.FavoriteStar,star);eq(row.favoriteItemID,11)
+    eq(star:IsShown(),false);eq(row.ItemTint:IsShown(),false)
+    eq(GameTooltip:IsShown(),false,'recycling dismisses the star tooltip')
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    eq(star:IsShown(),true)
+
+    local originalLink=GetMerchantItemLink
+    GetMerchantItemLink=function(i)
+        if i==1 then return '|cff1eff00|Hitem:991|h[Same name]|h|r' end
+        if i==2 then return '|cffffffff|Hitem:1:0:0|h[Different name]|h|r' end
+        return originalLink(i)
+    end
+    event('MERCHANT_CLOSED')
+    eq(row.favoriteItemID,nil);eq(star:IsShown(),false);eq(row.ItemTint:IsShown(),false)
+    event('MERCHANT_SHOW')
+    eq(v.rows[1].ItemButton:GetID(),2,'favorite moves to the top at the next vendor')
+    eq(v.rows[1].FavoriteStar:IsShown(),true,'favorites follow the item across vendor slots')
+
+    local character=zTweaksCharDB
+    zTweaksCharDB={}
+    v:Refresh(true)
+    eq(v.rows[2].FavoriteStar:IsShown(),false,'another character has separate favorites')
+    zTweaksCharDB={vendorFavorites={[1]=true}}
+    v:Refresh(true)
+    eq(v.rows[1].FavoriteStar:IsShown(),true,'restoring saved IDs restores the favorite')
+    character.useCharacterSettings=true
+    character.modules={vendorList=ns:GetSettings('vendorList')}
+    zTweaksCharDB=character
+    v:Refresh(true)
+    eq(v.rows[1].FavoriteStar:IsShown(),true,'character settings mode uses the same favorite IDs')
+    character.useCharacterSettings,character.modules,character.vendorFavorites=nil,nil,nil
+    GetMerchantItemLink=originalLink
+    v:Refresh(true)
+end)
+test('vendor favorites filter combines with search and stock and resets',function()
+    local star2=v.rows[2].FavoriteStar
+    star2.scripts.OnClick(star2,'LeftButton')
+    v.rows[2].FavoriteStar.scripts.OnClick(v.rows[2].FavoriteStar,'LeftButton')
+    local favoriteOption
+    local menu={}
+    function menu:CreateCheckbox(label,checked,toggle)
+        if label=='Show favorites only' then favoriteOption={checked=checked,toggle=toggle} end
+    end
+    function menu:CreateDivider() end
+    function menu:CreateTitle() end
+    function menu:CreateButton() return self end
+    function menu:SetSelectionIgnored() end
+    v.filterDropdown.menuGenerator(v.filterDropdown,menu)
+    eq(favoriteOption.checked(),false)
+    favoriteOption.toggle()
+    eq(favoriteOption.checked(),true);eq(v.filterResetButton:IsShown(),true)
+    eq(v.count,2);eq(v.visibleEntries[1].itemID,1);eq(v.visibleEntries[2].itemID,2)
+    v.entries[1].info.numAvailable=0
+    ns:SetSetting('vendorList','hideSoldOut',true)
+    eq(v.count,1);eq(v.visibleEntries[1].itemID,2)
+    ns:SetSetting('vendorList','hideSoldOut',false)
+    v.searchBox:SetText('item 1')
+    eq(v.count,1);eq(v.visibleEntries[1].itemID,1)
+    v.rows[1].FavoriteStar.scripts.OnClick(v.rows[1].FavoriteStar,'LeftButton')
+    eq(v.count,0)
+    v.searchBox:SetText('')
+    eq(v.count,1)
+    MerchantFrame.selectedTab=2;MerchantFrame_Update();flush()
+    eq(v.count,buyback);eq(v.rows[1].FavoriteStar:IsShown(),false)
+    MerchantFrame.selectedTab=1;MerchantFrame_Update();flush()
+    v.filterResetButton.scripts.OnClick()
+    eq(favoriteOption.checked(),false);eq(v.count,count)
+    eq(zTweaksCharDB.vendorFavorites[2],true,'reset leaves saved favorites intact')
+    v.rows[1].FavoriteStar.scripts.OnClick(v.rows[1].FavoriteStar,'LeftButton')
+    eq(zTweaksCharDB.vendorFavorites[2],nil)
+    zTweaksCharDB.vendorFavorites=nil
+end)
+test('vendor favorites resolve late item links and skip currency rows',function()
+    local originalLink=GetMerchantItemLink
+    GetMerchantItemLink=function(i)
+        if i==1 then return nil end
+        if i==2 then return '|Hcurrency:99|h[Currency]|h' end
+        return originalLink(i)
+    end
+    v:Refresh(true)
+    eq(v.rows[1].favoriteItemID,nil);eq(v.rows[2].favoriteItemID,nil)
+    v.rows[2].mouseOver=true
+    v.rows[2].BuyArea.scripts.OnEnter(v.rows[2].BuyArea)
+    eq(v.rows[2].FavoriteStar:IsShown(),false)
+    v.rows[2].mouseOver=false
+    v.rows[2].BuyArea.scripts.OnLeave(v.rows[2].BuyArea)
+    GetMerchantItemLink=originalLink
+    event('GET_ITEM_INFO_RECEIVED',1,true);flush()
+    eq(v.rows[1].favoriteItemID,1)
+end)
+test('vendor knowledge tracks unfiltered stock and survives character changes',function()
+    local originalInfo, originalLink = C_MerchantFrame.GetItemInfo, GetMerchantItemLink
+    local character, account = zTweaksCharDB, zTweaksDB
+    local registry, updates = EventRegistry, 0
+    EventRegistry = {TriggerEvent=function(_, name)
+        eq(name, 'zTweaks.VendorList.Updated')
+        updates = updates + 1
+    end}
+    local stock, cached = 3, false
+    C_MerchantFrame.GetItemInfo = function(index)
+        local info = originalInfo(index)
+        if index == 1 then info.numAvailable = 0 end
+        if index == 2 then info.name, info.numAvailable = 'Item 1', stock end
+        if index == 3 then info.name = cached and 'Loaded item' or nil end
+        if index == 4 then info.currencyID = 5 end
+        if index == 6 then info.numAvailable = 0 end
+        return info
+    end
+    GetMerchantItemLink = function(index)
+        return ({'item:94001', 'item:94001', 'item:94002', 'currency:5', 'spell:94004', 'item:94006'})[index]
+            or originalLink(index)
+    end
+    event('MERCHANT_CLOSED')
+    local beforeOpen = updates
+    event('MERCHANT_SHOW')
+    eq(updates, beforeOpen + 1)
+    local item = v:GetCurrentVendorItem(94001)
+    eq(item.name, 'Item 1'); eq(item.inStock, true)
+    eq(item.merchantIndex, 2); eq(item.entryCount, 2)
+    item.inStock = false
+    eq(v:GetCurrentVendorItem(94001).inStock, true)
+    eq(v:GetCurrentVendorItem(94002).name, nil)
+    eq(v:IsKnownVendorItem(94002), true)
+    eq(v:IsKnownVendorItem(94004), false)
+    eq(v:GetCurrentVendorItem(94006).inStock, false)
+    eq(v:IsKnownVendorItem(94006), true, 'an item exclusively sold out is still learned')
+    eq(zTweaksDB.knownVendorItems[94001], true)
+    local originalClicks = #clicks
+    v.searchBox:SetText('no match')
+    ns:SetSetting('vendorList', 'favoritesOnly', true)
+    local beforeSearch = updates
+    local ok, reason = v:SearchForItem(94001)
+    eq(ok, false); eq(reason, 'filtered')
+    eq(v.searchBox:GetText(), 'Item 1')
+    eq(v:GetCurrentVendorItem(94001).entryCount, 2)
+    eq(updates, beforeSearch)
+    ns:SetSetting('vendorList', 'favoritesOnly', false)
+    eq(v:SearchForItem(94001), true); eq(#clicks, originalClicks)
+    ok, reason = v:SearchForItem(94002)
+    eq(ok, false); eq(reason, 'item-data-pending')
+
+    cached = true
+    event('GET_ITEM_INFO_RECEIVED', 94002, true); flush()
+    eq(v:GetCurrentVendorItem(94002).name, 'Loaded item')
+    eq(v:SearchForItem(94002), true)
+    MerchantFrame.selectedTab = 2; MerchantFrame_Update(); flush()
+    eq(v:IsMerchantListAvailable(), false)
+    eq(v:GetCurrentVendorItem(94001).inStock, true)
+    stock = 0
+    event('MERCHANT_UPDATE'); flush()
+    eq(v:GetCurrentVendorItem(94001).inStock, false)
+    ns:SetEnabled('vendorList', false)
+    eq(v:GetCurrentVendorItem(94001), nil)
+    eq(v:IsKnownVendorItem(94001), true)
+    MerchantFrame.selectedTab = 1
+    ns:SetEnabled('vendorList', true); flush()
+    eq(v:GetCurrentVendorItem(94001).inStock, false)
+    event('MERCHANT_CLOSED')
+    eq(v:GetCurrentVendorItem(94001), nil)
+
+    zTweaksDB = {modules=account.modules, knownVendorItems={[94001]=account.knownVendorItems[94001]}}
+    zTweaksCharDB = {useCharacterSettings=true, modules={vendorList=account.modules.vendorList}}
+    eq(v:IsKnownVendorItem(94001), true, 'restored account knowledge is accessible on another character')
+    eq(zTweaksCharDB.vendorFavorites, nil)
+    zTweaksCharDB, zTweaksDB, EventRegistry = character, account, registry
+    C_MerchantFrame.GetItemInfo, GetMerchantItemLink = originalInfo, originalLink
+    event('MERCHANT_SHOW'); flush()
+end)
+test('vendor knowledge reads optional purchase price APIs on demand',function()
+    local oldCP, oldAuctionator, registry = CraftProfit, Auctionator, EventRegistry
+    local updates, listener = 0, nil
+    EventRegistry = {TriggerEvent=function(_, name, reason)
+        eq(name, 'zTweaks.VendorList.Updated')
+        eq(reason, 'knowledge')
+        updates = updates + 1
+    end}
+    local vendor = {seed={[94101]=10}}
+    local learned = {[94102]=4}
+    local providerReads = 0
+    vendor.GetPrice = function(self, itemID)
+        providerReads = providerReads + 1
+        if itemID == 94104 then error('unavailable database') end
+        return learned[itemID] or self.seed[itemID]
+    end
+    CraftProfit, Auctionator = nil, nil
+    eq(v:IsKnownVendorItem(94101), false)
+    CraftProfit = {Vendor=vendor, db={vendor=learned}, On=function(_, name, callback)
+        eq(name, 'VENDOR_UPDATED')
+        listener = callback
+    end}
+    event('ADDON_LOADED', 'CraftProfit'); flush()
+    eq(updates, 1)
+    eq(v:IsKnownVendorItem(1), true)
+    eq(providerReads, 0, 'merchant knowledge takes priority over external prices')
+    eq(v:IsKnownVendorItem(94101), true); eq(v:IsKnownVendorItem(94102), true)
+    eq(v:IsKnownVendorItem(94104), false)
+    listener(); listener(); flush()
+    eq(updates, 2, 'external updates are coalesced')
+    Auctionator = {API={v1={GetVendorPriceByItemID=function(caller, itemID)
+        eq(caller, 'zTweaks')
+        if itemID == 94103 then return 99 end
+    end}}}
+    event('ADDON_LOADED', 'Auctionator'); flush()
+    eq(updates, 3)
+    eq(v:IsKnownVendorItem(94103), true)
+    eq(v:GetCurrentVendorItem(94103), nil)
+    eq(v:IsKnownVendorItem(0), false); eq(v:IsKnownVendorItem(1.5), false)
+    eq(zTweaksDB.knownVendorItems[94101], nil); eq(zTweaksDB.knownVendorItems[94103], nil)
+    eq(vendor.seed[94101], 10); eq(learned[94102], 4)
+    CraftProfit, Auctionator, EventRegistry = oldCP, oldAuctionator, registry
+end)
+test('vendor selected reagent priority follows the profession selection and preserves filters',function()
+    local oldPage, oldKnown = ProfessionsFrame.CraftingPage, zTweaksDB.knownVendorItems
+    local page = frame(nil,ProfessionsFrame)
+    local form = frame(nil,page)
+    ProfessionsFrame.CraftingPage, page.SchematicForm = page, form
+    local recipeID
+    function form:GetRecipeInfo() return recipeID and {recipeID=recipeID, learned=false} end
+    function form:GetSlotsByReagentType() return {} end
+    function form:Init(id, reagentID)
+        recipeID=id
+        self.recipeSchematic=id and {recipeID=id, outputItemID=3, reagentSlotSchematics={
+            {required=true, reagents={{itemID=reagentID},{currencyID=1}}},
+            {required=false, reagents={{itemID=12}}},
+        }}
+    end
+    function page:SelectRecipe(id, reagentID) form:Init(id,reagentID) end
+    ns:SetEnabled('crafting',false)
+    event('TRADE_SKILL_SHOW');flush()
+    local settings=ns:GetSettings('vendorList')
+    eq(settings.prioritizeSelectedReagents,true)
+    eq(v.visibleEntries[1].itemID,1)
+    page:SelectRecipe(1,2);flush()
+    zTweaksDB.knownVendorItems={}
+    eq(v.count,count);eq(v.visibleEntries[1].itemID,2)
+    eq(v.filterResetButton:IsShown(),false)
+    eq(v:GetCurrentVendorItem(12).inStock,true)
+    eq(v:SearchForItem(12),true)
+    eq(v.visibleEntries[1].itemID,12)
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    eq(v.count,0)
+    eq(v:SearchForItem(12),false)
+    eq(settings.favoritesOnly,true)
+    eq(recipeID,1)
+    v:ResetFilters()
+    v.searchBox:SetText('')
+    eq(settings.prioritizeSelectedReagents,true)
+    page:SelectRecipe(2,3);flush()
+    eq(v.count,count);eq(v.visibleEntries[1].itemID,3)
+    page:SelectRecipe(3,9999);flush()
+    eq(v.count,count);eq(v.visibleEntries[1].itemID,1)
+    page:SelectRecipe(4,4);flush()
+    eq(v.visibleEntries[1].itemID,4)
+    form:Hide();flush()
+    eq(v.visibleEntries[1].itemID,1);eq(v.count,count)
+    eq(settings.prioritizeSelectedReagents,true)
+    ns:SetSetting('vendorList','prioritizeSelectedReagents',false)
+    local originalOrder=v.visibleEntries
+    form:Show()
+    page:SelectRecipe(2,3);flush()
+    eq(v.visibleEntries,originalOrder,'changing recipes with sorting off keeps the vendor order')
+    eq(v.rows[3].ItemTint:IsShown(),true)
+    eq(v.rows[4].ItemTint:IsShown(),false)
+    form:Hide();flush()
+    eq(v.rows[3].ItemTint:IsShown(),false,'closing the profession clears the selected reagent tint')
+    eq(v.visibleEntries,originalOrder)
+    ns:SetSetting('vendorList','prioritizeSelectedReagents',true)
+    crafting.recipeForm, crafting.recipePage = nil,nil
+    ProfessionsFrame.CraftingPage, zTweaksDB.knownVendorItems = oldPage,oldKnown
+    ns:SetEnabled('crafting',true)
+end)
+test('vendor tracked reagent priority uses cached direct reagents and tolerates missing data',function()
+    local oldTracked, oldSchematic = C_TradeSkillUI.GetRecipesTracked,C_TradeSkillUI.GetRecipeSchematic
+    local normal, recrafts, learnedOther, reads = {100,200},{100},false,0
+    C_TradeSkillUI.GetRecipesTracked=function(isRecraft) return isRecraft and recrafts or normal end
+    C_TradeSkillUI.GetRecipeSchematic=function(id,isRecraft)
+        reads=reads+1
+        if id==200 and not learnedOther then error('schematic unavailable') end
+        if id==201 then return nil end
+        return {recipeID=id, outputItemID=12, reagentSlotSchematics={
+            {required=true,reagents={{itemID=1},{itemID=isRecraft and 4 or (id==100 and 2 or 3)}}},
+        }}
+    end
+    ns:SetEnabled('crafting',false)
+    event('TRACKED_RECIPE_UPDATE',100,true);flush()
+    local trackedOption, priorityHeader
+    local menu={CreateDivider=function() end}
+    function menu:CreateTitle(label) if label=='Prioritize items' then priorityHeader=true end end
+    function menu:CreateCheckbox(label,checked,toggle)
+        if label=='Tracked recipe reagents first' then
+            trackedOption={checked=checked,toggle=toggle,SetTooltip=function(self,callback) self.tooltip=callback end}
+            return trackedOption
+        end
+    end
+    function menu:CreateButton() return self end
+    function menu:SetSelectionIgnored() end
+    v.filterDropdown.menuGenerator(v.filterDropdown,menu)
+    assert(priorityHeader and trackedOption)
+    eq(trackedOption.checked(),true)
+    local tooltip={SetText=function() end,AddLine=function(self,line) self.line=line end}
+    trackedOption.tooltip(tooltip)
+    assert(tooltip.line:find('unavailable',1,true))
+    eq(v.count,count)
+    eq(v.visibleEntries[3].itemID,4)
+    trackedOption.toggle()
+    eq(v.visibleEntries[3].itemID,3)
+    trackedOption.toggle()
+    eq(v.visibleEntries[3].itemID,4)
+    local previousReads=reads
+    v.searchBox:SetText('item 4')
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    assert(v.count>1);eq(v.visibleEntries[1].itemID,4)
+    eq(reads,previousReads)
+    v.searchBox:SetText('')
+    learnedOther=true
+    event('TRADE_SKILL_LIST_UPDATE');flush()
+    eq(v.count,count);eq(v.visibleEntries[3].itemID,3)
+    eq(v.rows[4].ItemTint:IsShown(),true)
+    eq(reads,previousReads+1,'only the unavailable schematic is retried')
+    event('MERCHANT_CLOSED')
+    learnedOther=false
+    event('MERCHANT_SHOW');flush()
+    eq(v.rows[4].ItemTint:IsShown(),true,'valid schematics remain usable across merchant visits')
+    normal,recrafts={201},{}
+    event('TRACKED_RECIPE_UPDATE',201,true);flush()
+    eq(v.count,count);eq(v.visibleEntries[1].itemID,1)
+    eq(v.rows[1].ItemTint:IsShown(),false)
+    normal,recrafts={},{}
+    event('TRACKED_RECIPE_UPDATE',200,false);flush()
+    eq(v.count,count);eq(ns:GetSettings('vendorList').prioritizeTrackedReagents,true)
+    trackedOption.toggle()
+    local originalOrder=v.visibleEntries
+    normal={100}
+    event('TRACKED_RECIPE_UPDATE',100,true);flush()
+    eq(v.visibleEntries,originalOrder,'tracking with sorting off keeps the vendor order')
+    eq(v.rows[2].ItemTint:IsShown(),true)
+    normal={}
+    event('TRACKED_RECIPE_UPDATE',100,false);flush()
+    eq(v.rows[2].ItemTint:IsShown(),false)
+    eq(v.visibleEntries,originalOrder)
+    trackedOption.toggle()
+    C_TradeSkillUI.GetRecipesTracked,C_TradeSkillUI.GetRecipeSchematic=oldTracked,oldSchematic
+    ns:SetEnabled('crafting',true)
+end)
+test('vendor priorities are stable across each preference combination and pooled rows',function()
+    local oldCount, originalLink = count, GetMerchantItemLink
+    local oldFavorites = zTweaksCharDB.vendorFavorites
+    local oldTracked, oldSelected = v.trackedRecipeReagents, v.selectedRecipeReagents
+    local settings = ns:GetSettings('vendorList')
+    local keys = {'prioritizeFavorites','prioritizeTrackedReagents','prioritizeSelectedReagents'}
+    local previous = {}
+    for _, key in ipairs(keys) do
+        previous[key] = settings[key]
+        eq(settings[key],true,'priorities default to enabled')
+    end
+    count=8
+    GetMerchantItemLink=function(i) return i==8 and 'item:4' or originalLink(i) end
+    zTweaksCharDB.vendorFavorites={[4]=true,[6]=true}
+    v:Refresh(true)
+    v.trackedRecipeReagents={[2]=true,[4]=true,[7]=true}
+    v.selectedRecipeReagents={[3]=true,[4]=true,[5]=true,[7]=true}
+    local inventory=v.entries
+    local function expectOrder(expected)
+        eq(v.count,#expected)
+        for i,index in ipairs(expected) do
+            eq(v.visibleEntries[i].index,index)
+            eq(v.entries[i],inventory[i])
+            eq(v.entries[i].index,i,'source inventory order remains unchanged')
+        end
+    end
+    local expectedOrders={
+        {1,2,3,4,5,6,7,8}, {3,4,5,7,8,1,2,6},
+        {2,4,7,8,1,3,5,6}, {3,4,5,7,8,2,1,6},
+        {4,6,8,1,2,3,5,7}, {3,4,5,7,8,6,1,2},
+        {2,4,7,8,6,1,3,5}, {3,4,5,7,8,2,6,1},
+    }
+    for mask=0,7 do
+        for i,key in ipairs(keys) do ns:SetSetting('vendorList',key,math.floor(mask/2^(#keys-i))%2==1) end
+        expectOrder(expectedOrders[mask+1])
+        for i,entry in ipairs(v.visibleEntries) do
+            local matched=v.trackedRecipeReagents[entry.itemID] or v.selectedRecipeReagents[entry.itemID]
+            local expected=matched and 0.267 or (zTweaksCharDB.vendorFavorites[entry.itemID] and 0.84)
+            eq(v.rows[i].ItemTint:IsShown(),expected~=nil)
+            if expected then eq(v.rows[i].ItemTint.color[1],expected) end
+        end
+        eq(v.filterResetButton:IsShown(),false)
+    end
+    local visible=v.visibleEntries
+    event('PLAYER_MONEY');flush()
+    eq(v.visibleEntries,visible,'money updates reuse the priority order')
+    eq(v.rows[2].ItemTint.color[1],0.267,'a favorite uses the selected reagent tint')
+    eq(v.rows[2].ItemTint:GetAlpha(),0.20)
+    eq(v.rows[2].FavoriteStar.Icon:GetAtlas(),'tradeskills-star')
+    eq(v.rows[7].ItemTint.color[1],0.84)
+    eq(v.rows[8].ItemTint:IsShown(),false)
+    local purchases=#clicks
+    v.rows[2].FavoriteStar.scripts.OnClick(v.rows[2].FavoriteStar,'LeftButton')
+    expectOrder(expectedOrders[8])
+    eq(#clicks,purchases,'star click cannot purchase the row that moves underneath it')
+    eq(v.rows[2].ItemTint.color[1],0.267,'unfavoriting does not change the reagent tint')
+    v.rows[2].BuyArea.scripts.OnClick(v.rows[2].BuyArea,'RightButton')
+    eq(clicks[#clicks][1],4,'a prioritized row still purchases by native merchant slot')
+    v.rows[2].FavoriteStar.scripts.OnClick(v.rows[2].FavoriteStar,'LeftButton')
+    expectOrder(expectedOrders[8])
+    ns:SetSetting('vendorList','prioritizeFavorites',false)
+    expectOrder(expectedOrders[4])
+    eq(v.rows[2].ItemTint.color[1],0.267,'a favorited reagent keeps its reagent tint with Favorites first off')
+    ns:SetSetting('vendorList','prioritizeSelectedReagents',false)
+    eq(v.rows[2].ItemTint.color[1],0.267,'a favorited tracked reagent still uses its reagent tint')
+    ns:SetSetting('vendorList','prioritizeTrackedReagents',false)
+    eq(v.rows[4].ItemTint.color[1],0.267,'a favorited reagent keeps its tint with both recipe priorities off')
+    ns:SetSetting('vendorList','prioritizeTrackedReagents',true)
+    ns:SetSetting('vendorList','prioritizeSelectedReagents',true)
+    local originalHeight=v.scroll:GetHeight()
+    v.scroll:SetHeight(v.rowPitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,6*v.rowPitch)
+    eq(v.rows[1].ItemButton:GetID(),1);eq(v.rows[1].ItemTint:IsShown(),false)
+    eq(v.rows[2].ItemButton:GetID(),6);eq(v.rows[2].ItemTint.color[1],0.84)
+    v.scroll:SetHeight(originalHeight)
+
+    MerchantFrame.selectedTab=2;MerchantFrame_Update();flush()
+    eq(v.count,buyback);eq(v.rows[1].ItemTint:IsShown(),false)
+    eq(v.rows[1].ItemButton:GetID(),1)
+    v:ResetFilters()
+    eq(settings.prioritizeFavorites,false);eq(settings.prioritizeSelectedReagents,true)
+    MerchantFrame.selectedTab=1
+    count,GetMerchantItemLink=oldCount,originalLink
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.trackedRecipeReagents,v.selectedRecipeReagents=oldTracked,oldSelected
+    for _,key in ipairs(keys) do settings[key]=previous[key] end
+    v:Refresh(true)
+end)
+test('vendor reorder animation coordinates simultaneous and mixed-direction priority changes',function()
+    local settings=ns:GetSettings('vendorList')
+    eq(vendorReorderDefault,'fast','reordering animation should default to Fast')
+    local reorderDropdown=assert(zTweaksVendorReorderAnimation,'reordering preset should be available in /zt')
+    eq(reorderDropdown.text,'Fast')
+    eq(zTweaksVendorReorderAnimationLabel.text,'List animations')
+    local radioEntries={}
+    reorderDropdown.menuGenerator(reorderDropdown,{CreateRadio=function(_,label,isSelected,select,key)
+        radioEntries[#radioEntries+1]={label=label,isSelected=isSelected,select=select,key=key}
+    end})
+    eq(#radioEntries,4,'preset menu offers Off, Fast, Medium and Slow')
+    radioEntries[4].select()
+    eq(settings.reorderAnimation,'slow');eq(reorderDropdown.text,'Slow')
+    radioEntries[2].select()
+    eq(settings.reorderAnimation,'fast');eq(reorderDropdown.text,'Fast')
+    local oldCount=count
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldPriorities={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,settings.prioritizeSelectedReagents}
+    local oldScrollHeight=v.scroll:GetHeight()
+    local oldRowHeight,oldScrollWidth=v.rowHeight,v.scroll:GetWidth()
+    count=8
+    zTweaksCharDB.vendorFavorites={}
+    settings.prioritizeFavorites=false
+    settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=true
+    settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={}
+    v.trackedRecipeReagents={}
+    v:Refresh(true);flush()
+    local initial={}
+    for i,entry in ipairs(v.visibleEntries) do initial[i]=entry.key;eq(entry.index,i) end
+
+    v.selectedRecipeReagents={[4]=true,[6]=true}
+    v:ApplyFilters(false,true)
+    local transition=assert(v.transition,'priority change should start one coordinated transition')
+    local expected={4,6,1,2,3,5,7,8}
+    for i,itemIndex in ipairs(expected) do eq(v.visibleEntries[i].index,itemIndex) end
+    eq(v.rows[1].reorderRole,'arrival')
+    near(v.rows[1].ztReorderTranslation.duration,.185,'arrival lasts through the remaining preset timeline')
+    near(v.rows[1].ztReorderTranslation.startDelay,.065,'arrival overlaps departure by half its duration')
+    near(v.rows[1].ztReorderTranslation.offsetY,7.2,'promoted item enters from below')
+    eq(v.rows[2].reorderRole,'arrival')
+    eq(v.rows[3].reorderRole,'displaced')
+    near(v.rows[3].ztReorderTranslation.duration,.235,'displaced rows settle before the full transition ends')
+    near(v.rows[3].ztReorderTranslation.offsetY,-48,'ordinary rows move by their actual two-row displacement')
+    eq(v.rows[7].reorderRole,nil,'unchanged entries stay stationary')
+    eq(v.rows[7]:IsMouseEnabled(),true,'stationary rows remain interactive')
+    eq(v.rows[1]:IsMouseEnabled(),false,'moving destination controls are suspended')
+    eq(#transition.proxies,2,'each visible promoted reagent gets an old-position visual')
+    for _,proxy in ipairs(transition.proxies) do
+        eq(proxy:IsMouseEnabled(),false,'departing visuals never accept input')
+        eq(proxy.ztReorderAlpha.toAlpha,0)
+        near(proxy.ztReorderTranslation.duration,.13)
+        eq(proxy.BuyArea:GetScript('OnClick'),nil,'proxy buy areas have no click behavior')
+        eq(proxy.BuyArea:GetScript('OnDragStart'),nil,'proxy buy areas have no drag behavior')
+        eq(proxy.Quantity:GetScript('OnClick'),nil,'proxy quantity buttons have no click behavior')
+        eq(proxy.Quantity:GetScript('OnEnter'),nil,'proxy quantity buttons have no tooltip behavior')
+        eq(proxy.FavoriteStar:GetScript('OnClick'),nil,'proxy stars have no favorite behavior')
+        eq(proxy.FavoriteStar:GetScript('OnEnter'),nil,'proxy stars have no tooltip behavior')
+        eq(proxy.ItemButton:GetScript('OnClick'),nil,'proxy item buttons do not wrap native purchasing')
+    end
+
+    local firstTransitionGroups=transition.groups
+    for _,group in ipairs(firstTransitionGroups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil,'all parts finish as one transition')
+    for slot=1,8 do eq(v.rows[slot]:GetAlpha(),1);eq(v.rows[slot]:IsMouseEnabled(),true) end
+    for _,proxy in ipairs(transition.proxies) do eq(proxy:IsShown(),false) end
+
+    -- Proxies stay in the shared row pool and must follow later layout changes.
+    local originalStyleRow=v.StyleRow
+    local unchangedLayoutStyleCalls=0
+    v.StyleRow=function(self,row)
+        unchangedLayoutStyleCalls=unchangedLayoutStyleCalls+1
+        return originalStyleRow(self,row)
+    end
+    v:GetReorderProxy()
+    eq(unchangedLayoutStyleCalls,0,'reusing a proxy with the same layout avoids restyling')
+    v.StyleRow=originalStyleRow
+    v:SetRowHeight(32)
+    for _,proxy in ipairs(v.reorderProxies) do
+        eq(proxy:GetHeight(),32,'row-height changes restyle pooled proxies')
+        eq(proxy.ItemButton:GetWidth(),v.iconSize,'pooled proxy button width follows the configured icon size')
+        eq(proxy.ItemButton:GetHeight(),v.iconSize,'pooled proxy button height follows the configured icon size')
+        eq(proxy.ItemButton.scale or 1,1,'pooled proxy buttons avoid independent scaling')
+        near(proxy.ItemButton.IconQuestTexture:GetWidth(),v.iconSize,'pooled proxy quest overlay follows the icon size')
+    end
+    v.scroll:SetWidth(oldScrollWidth+60)
+    local reusedProxy=v:GetReorderProxy()
+    eq(reusedProxy:GetWidth(),oldScrollWidth+60,'acquiring a proxy refreshes its current row width')
+    v.scroll:SetWidth(oldScrollWidth)
+    v:GetReorderProxy()
+    v:SetRowHeight(oldRowHeight)
+
+    v.selectedRecipeReagents={[2]=true}
+    v:ApplyFilters(false,true)
+    transition=assert(v.transition,'switching recipes should animate the new complete order')
+    local mixedExpected={2,1,3,4,5,6,7,8}
+    for i,itemIndex in ipairs(mixedExpected) do eq(v.visibleEntries[i].index,itemIndex) end
+    near(v.rows[1].ztReorderTranslation.offsetY,7.2,'newly promoted reagent moves upward')
+    near(v.rows[3].ztReorderTranslation.offsetY,48,'displaced rows move upward by their actual distance')
+    near(v.rows[4].ztReorderTranslation.offsetY,-7.2,'reagent losing priority moves downward')
+    near(v.rows[6].ztReorderTranslation.offsetY,-7.2,'another demoted reagent moves downward independently')
+    transition.groups=transition.groups or {}
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    settings.prioritizeFavorites=false
+    settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=false
+    v.selectedRecipeReagents={}
+    v:ApplyFilters(false)
+    local unchangedVisible=v.visibleEntries
+    v.selectedRecipeReagents={[8]=true}
+    v:RefreshItemHighlights(true)
+    transition=assert(v.transition,'recipe highlights animate even when recipe sorting is disabled')
+    eq(v.visibleEntries,unchangedVisible,'highlight-only updates preserve the visible-entry array and order')
+    eq(v.rows[8].ztTintGroup:IsPlaying(),true)
+    eq(v.rows[8].ztTintNewAlpha.fromAlpha,0)
+    eq(v.rows[8].ztTintNewAlpha.toAlpha,ns:GetSettings('vendorList').reagentHighlightOpacity)
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    settings.prioritizeSelectedReagents=true
+    v.selectedRecipeReagents={[2]=true}
+    v:ApplyFilters(false,true)
+    transition=assert(v.transition,'priority movement starts before an ordinary refresh')
+    v:Refresh(false,true)
+    eq(v.transition,nil,'an ordinary inventory refresh cancels the active coordinated transition')
+    for slot=1,8 do
+        eq(v.rows[slot]:GetAlpha(),1)
+        eq(v.rows[slot]:IsMouseEnabled(),true)
+    end
+    for _,proxy in ipairs(transition.proxies) do eq(proxy:IsShown(),false) end
+
+    local captureRenderedState=v.CaptureRenderedState
+    local disabledSnapshotCalls=0
+    v.CaptureRenderedState=function(self,...)
+        disabledSnapshotCalls=disabledSnapshotCalls+1
+        return captureRenderedState(self,...)
+    end
+    ns:SetSetting('vendorList','reorderAnimation','off')
+    eq(v.priorityByKey,nil,'switching Off releases the retained priority snapshot immediately')
+    v.selectedRecipeReagents={[3]=true}
+    v:ApplyFilters(false,true)
+    v:RefreshItemHighlights(true)
+    eq(disabledSnapshotCalls,0,'Off does not invoke reorder snapshot capture during highlight refresh')
+    eq(v.transition,nil,'Off bypasses transition setup')
+    eq(v.renderedState,nil,'Off skips persistent reorder snapshots')
+    eq(v.builtRenderedState,nil,'Off skips building the reorder snapshot')
+    eq(v.priorityByKey,nil,'Off releases the priority snapshot')
+    for slot=1,8 do eq(v.rows[slot]:GetAlpha(),1) end
+    ns:SetSetting('vendorList','reorderAnimation','fast')
+    v.CaptureRenderedState=captureRenderedState
+    assert(v.renderedState,'enabling animation captures a fresh baseline without animating')
+
+    -- Keep the viewport to two rows and move an item from outside it to a
+    -- position that also remains outside it. Only the rows whose visible
+    -- positions change should receive animation resources or proxies.
+    settings.reorderAnimation='fast'
+    count=oldCount
+    v:Refresh(true)
+    v.scroll:SetHeight(v.rowPitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,199*v.rowPitch)
+    local visibleVisuals=0
+    for _ in pairs(v.renderedState.visuals) do visibleVisuals=visibleVisuals+1 end
+    eq(visibleVisuals,2,'snapshot visuals are limited to the viewport rows')
+    v.selectedRecipeReagents={[300]=true}
+    v:ApplyFilters(false,true)
+    transition=assert(v.transition,'visible displaced rows animate while the changed item stays offscreen')
+    eq(v.rows[1].reorderRole,'displaced')
+    eq(v.rows[2].reorderRole,'displaced')
+    eq(#transition.proxies,1,'only the visible row leaving the viewport gets a proxy')
+    for _,proxy in ipairs(transition.proxies) do
+        assert(proxy.boundEntry.itemID~=300,'the fully offscreen priority item gets no visual proxy')
+    end
+    local viewportProxy=transition.proxies[1]
+    eq(viewportProxy.reorderRole,'displaced')
+    viewportProxy.ztReorderGroup:Finish()
+    eq(viewportProxy:IsShown(),false,'a displaced proxy leaving the viewport hides when its motion ends')
+    eq(v.transition,transition,'the other visible rows keep the coordinated transition active')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    count=oldCount
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    settings.prioritizeFavorites,settings.prioritizeTrackedReagents,settings.prioritizeSelectedReagents=
+        oldPriorities[1],oldPriorities[2],oldPriorities[3]
+    ns:SetSetting('vendorList','reorderAnimation','off')
+    v.scroll:SetHeight(oldScrollHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    v:Refresh(true);flush()
+end)
+test('vendor displaced rows start at their prior anchor and translate directly to the destination',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldAnimation=settings.reorderAnimation
+    local oldPriorities={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+
+    count=8;MerchantFrame.selectedTab=1
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.prioritizeFavorites=false;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=true;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush()
+    local pitch=v.rowPitch
+    v.scroll:SetHeight(8*pitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+
+    local function FindRow(itemIndex)
+        for _,row in ipairs(v.rows) do
+            if row.boundEntry and row.boundEntry.index==itemIndex then return row end
+        end
+    end
+    local function CheckTrajectory(itemIndex,oldIndex,newIndex)
+        local row=assert(FindRow(itemIndex),'the displaced item should have a rendered row')
+        local startY=select(5,row:GetPoint(1))
+        local destinationY=-(newIndex-1)*pitch
+        local expectedStartY=-(oldIndex-1)*pitch
+        near(startY,expectedStartY,'displaced row begins at its previous anchor')
+        near(row.ztReorderTranslation.offsetY,destinationY-expectedStartY,
+            'native translation bridges the old and final anchors exactly once')
+        local quarterY=startY+row.ztReorderTranslation.offsetY*.25
+        local threeQuarterY=startY+row.ztReorderTranslation.offsetY*.75
+        local lower,upper=math.min(expectedStartY,destinationY),math.max(expectedStartY,destinationY)
+        assert(quarterY>=lower and quarterY<=upper and threeQuarterY>=lower and threeQuarterY<=upper,
+            'intermediate translated positions stay between the old and final anchors')
+        if destinationY<expectedStartY then assert(threeQuarterY<quarterY,'downward movement is monotonic')
+        elseif destinationY>expectedStartY then assert(threeQuarterY>quarterY,'upward movement is monotonic') end
+        row.ztReorderGroup:Finish()
+        near(select(5,row:GetPoint(1)),destinationY,'individual completion leaves the row at its destination')
+    end
+
+    v.selectedRecipeReagents={[4]=true}
+    v:ApplyFilters(false,true)
+    assert(v.transition,'promoting a recipe reagent creates a coordinated movement')
+    CheckTrajectory(1,1,2)
+    local transition=v.transition
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    v.selectedRecipeReagents={}
+    v:ApplyFilters(false,true)
+    assert(v.transition,'demoting the recipe reagent repositions the surrounding rows')
+    CheckTrajectory(1,2,1)
+    transition=v.transition
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    settings.reorderAnimation=oldAnimation
+    settings.prioritizeFavorites=oldPriorities[1];settings.prioritizeTrackedReagents=oldPriorities[2]
+    settings.prioritizeSelectedReagents=oldPriorities[3]
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor reorder animation style follows actual movement distance',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldRowHeight=v.rowHeight
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldOptions={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses,settings.prioritizeFavorites,
+        settings.prioritizeTrackedReagents,settings.prioritizeSelectedReagents,settings.reorderAnimation}
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={}
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.prioritizeFavorites=false;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=true;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:SetRowHeight(32)
+    v:Refresh(true);flush()
+    local pitch=v.rowPitch
+    v.scroll:SetHeight(10*pitch);v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+
+    local function FindRow(itemIndex)
+        for _,row in ipairs(v.rows) do
+            if row.boundEntry and row.boundEntry.index==itemIndex then return row end
+        end
+    end
+    local function FinishTransition()
+        local transition=v.transition
+        if transition then
+            for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+        end
+        eq(v.transition,nil,'coordinated animation should settle before the next case')
+    end
+    local function Select(index)
+        v.selectedRecipeReagents=index and {[index]=true} or {}
+        v:ApplyFilters(false,true)
+    end
+
+    Select(2)
+    local transition=assert(v.transition,'a one-row priority move should animate')
+    local row=assert(FindRow(2))
+    eq(row.reorderRole,'displaced','a one-row priority move uses continuous translation')
+    near(row.ztReorderTranslation.offsetY,pitch,'continuous movement covers the actual one-row distance')
+    FinishTransition()
+
+    Select(nil);FinishTransition()
+    Select(3)
+    row=assert(FindRow(3))
+    eq(row.reorderRole,'displaced','a two-row priority move uses continuous translation')
+    near(row.ztReorderTranslation.offsetY,2*pitch)
+    FinishTransition()
+
+    Select(nil);FinishTransition()
+    Select(4)
+    transition=assert(v.transition)
+    row=assert(FindRow(4))
+    eq(row.reorderRole,'arrival','a three-row upward move uses the shortcut animation')
+    assert(row.ztReorderTranslation.offsetY>0,'upward shortcut movement enters from below')
+    local departures=0
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.reorderRole=='departure' then departures=departures+1 end
+    end
+    eq(departures,1,'only the long-distance item receives shortcut departure artwork')
+    FinishTransition()
+
+    Select(nil)
+    transition=assert(v.transition)
+    row=assert(FindRow(4))
+    eq(row.reorderRole,'arrival','a three-row downward move also uses the shortcut animation')
+    assert(row.ztReorderTranslation.offsetY<0,'downward shortcut movement enters from above')
+    FinishTransition()
+
+    settings.prioritizeSelectedReagents=false;settings.prioritizeFavorites=true
+    v.selectedRecipeReagents={};v:ApplyFilters(false)
+    v:ToggleFavorite(2)
+    transition=assert(v.transition,'favoriting an item uses the shared distance classifier')
+    row=assert(FindRow(2))
+    eq(row.reorderRole,'displaced','a one-row favorite promotion uses continuous translation')
+    near(row.ztReorderTranslation.offsetY,pitch)
+    FinishTransition()
+
+    settings.prioritizeFavorites=false
+    zTweaksCharDB.vendorFavorites={[2]=true,[3]=true,[8]=true}
+    settings.favoritesOnly=false;v:ApplyFilters(false)
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    transition=assert(v.transition,'filtering surviving rows uses distance-based movement')
+    eq(v.visibleEntries[1].index,2);eq(v.visibleEntries[2].index,3);eq(v.visibleEntries[3].index,8)
+    eq(FindRow(3).reorderRole,'displaced','a one-row filtered survivor uses continuous translation')
+    near(FindRow(3).ztReorderTranslation.offsetY,pitch)
+    row=assert(FindRow(8))
+    eq(row.reorderRole,'arrival','a five-row filtered survivor uses the shortcut animation')
+    assert(row.ztReorderTranslation.offsetY>0,'filtered shortcut uses the upward direction')
+    local filterDepartures=0
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.reorderRole=='filterDeparture' then filterDepartures=filterDepartures+1 end
+    end
+    eq(filterDepartures,5,'true filter removals retain their quick membership departure animation')
+    FinishTransition()
+
+    settings.favoritesOnly=false;v:ApplyFilters(false)
+    zTweaksCharDB.vendorFavorites={[5]=true,[8]=true};v:ApplyFilters(false)
+    v.scroll:SetHeight(2*pitch);v.scroll.scripts.OnVerticalScroll(v.scroll,6*pitch)
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    transition=assert(v.transition,'removing an off-anchor row can animate while preserving a survivor')
+    row=assert(FindRow(8))
+    eq(row.reorderRole,nil,'a six-index filtered survivor with zero viewport movement stays stationary')
+    eq(row.transientTranslationOffset,nil,'stationary survivors receive no hidden translation')
+    local preservedDeparture=false
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.reorderRole=='filterDeparture' then preservedDeparture=true end
+    end
+    assert(preservedDeparture,'the genuinely removed visible row keeps its membership departure')
+    FinishTransition()
+
+    settings.hideUnusable=oldOptions[1];settings.hideSoldOut=oldOptions[2]
+    settings.favoritesOnly=oldOptions[3];settings.filterProfessions=oldOptions[4]
+    settings.filterClasses=oldOptions[5];settings.prioritizeFavorites=oldOptions[6]
+    settings.prioritizeTrackedReagents=oldOptions[7];settings.prioritizeSelectedReagents=oldOptions[8]
+    settings.reorderAnimation=oldOptions[9]
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v:SetRowHeight(oldRowHeight);v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor list animates filter removals and insertions with the shared transition engine',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldFilters={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses}
+    local oldSlots={}
+    for key,value in pairs(settings.slots or {}) do oldSlots[key]=value end
+    local oldPriority={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+    local oldAnimation=settings.reorderAnimation
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={}
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.prioritizeFavorites=true;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=false;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush()
+    v.scroll:SetHeight(2*v.rowPitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+    v.entries[2].info.isUsable=false
+
+    ns:SetSetting('vendorList','hideUnusable',true)
+    eq(v.count,7,'the ordinary usability filter removes the excluded item')
+    local transition=assert(v.transition,'filter membership changes use the existing transition engine')
+    local departure
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.boundEntry and proxy.boundEntry.index==2 then departure=proxy end
+    end
+    assert(departure,'a visible filtered item receives a departing visual proxy')
+    eq(departure.reorderRole,'filterDeparture')
+    near(departure.ztReorderTranslation.duration,.1,'Fast filter departures use 100 ms')
+    near(departure.ztReorderTranslation.offsetY,6,'filter travel is 25% of a 24 px row')
+    eq(departure.ztReorderTranslation.startDelay,0)
+    eq(departure.ztReorderAlpha.toAlpha,0)
+    eq(v.rows[2].ItemButton:GetID(),3,'the surviving row is bound at its final list position')
+    eq(v.rows[2].reorderRole,'displaced')
+    near(v.rows[2].ztReorderTranslation.duration,.25,'Fast displaced rows retain their 250 ms filtering duration')
+    eq(v.rows[2].ztReorderTranslation.startDelay,0,'filter movements start together')
+    eq(v.rows[1].reorderRole,nil,'unaffected rows stay stationary')
+    eq(v.rows[2]:IsMouseEnabled(),false,'rows stay locked while another animated row could overlap')
+
+    departure.ztReorderGroup:Finish()
+    eq(departure:IsShown(),false,'a removed proxy is hidden as soon as its own departure ends')
+    eq(v.transition,transition,'other row movement remains coordinated')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    ns:SetSetting('vendorList','hideUnusable',false)
+    eq(v.count,8,'disabling the filter restores the item')
+    transition=assert(v.transition,'restored membership uses the same transition engine')
+    local arriving
+    for _,row in ipairs(v.rows) do
+        if row.boundEntry and row.boundEntry.index==2 then arriving=row;break end
+    end
+    assert(arriving,'the restored row is present in the new viewport')
+    eq(arriving.reorderRole,'filterArrival')
+    near(arriving.ztReorderTranslation.duration,.1)
+    near(arriving.ztReorderTranslation.offsetY,6)
+    eq(arriving.ztReorderTranslation.startDelay,0)
+    eq(arriving.ztReorderAlpha.fromAlpha,0)
+    eq(arriving.ztReorderAlpha.toAlpha,1)
+    eq(arriving:IsMouseEnabled(),false,'an arriving row remains non-interactive until the coordinated transition settles')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+
+    settings.hideUnusable=oldFilters[1];settings.hideSoldOut=oldFilters[2]
+    settings.favoritesOnly=oldFilters[3];settings.filterProfessions=oldFilters[4]
+    settings.filterClasses=oldFilters[5];settings.slots=oldSlots
+    settings.prioritizeFavorites=oldPriority[1];settings.prioritizeTrackedReagents=oldPriority[2]
+    settings.prioritizeSelectedReagents=oldPriority[3];settings.reorderAnimation=oldAnimation
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor filter transitions coordinate multiple membership changes with priority movement',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldFilters={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses}
+    local oldSlots={}
+    for key,value in pairs(settings.slots or {}) do oldSlots[key]=value end
+    local oldPriorities={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+    local oldAnimation=settings.reorderAnimation
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={[2]=true,[4]=true,[6]=true}
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.prioritizeFavorites=false;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=true;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush();v.scroll:SetHeight(10*v.rowPitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    v.selectedRecipeReagents={[6]=true}
+
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    eq(v.count,3,'the filter keeps all three favorites')
+    eq(v.visibleEntries[1].index,6,'the selected recipe reagent keeps its sorting priority')
+    local transition=assert(v.transition,'membership and priority changes share one coordinated transition')
+    local removed,priorityDepartures=0,0
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.reorderRole=='filterDeparture' then removed=removed+1 end
+        if proxy.reorderRole=='departure' then priorityDepartures=priorityDepartures+1 end
+    end
+    eq(removed,5,'all five excluded visible rows receive short departure visuals')
+    eq(priorityDepartures,1,'the promoted recipe reagent keeps its priority departure crossfade')
+    eq(v.rows[1].boundEntry.index,6)
+    eq(v.rows[1].reorderRole,'arrival','the promoted reagent retains the existing arrival treatment')
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.reorderRole=='filterDeparture' then
+            eq(proxy.ztReorderTranslation.startDelay,0,'membership exits begin with the coordinated motion')
+        end
+    end
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+
+    ns:SetSetting('vendorList','favoritesOnly',false)
+    eq(v.count,8)
+    transition=assert(v.transition,'restoring several rows also uses one coordinated transition')
+    local arrivals=0
+    for _,row in ipairs(v.rows) do
+        if row.reorderRole=='filterArrival' then arrivals=arrivals+1 end
+    end
+    eq(arrivals,5,'all restored visible rows receive short arrival visuals')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+
+    settings.hideUnusable=oldFilters[1];settings.hideSoldOut=oldFilters[2]
+    settings.favoritesOnly=oldFilters[3];settings.filterProfessions=oldFilters[4]
+    settings.filterClasses=oldFilters[5];settings.slots=oldSlots
+    settings.prioritizeFavorites=oldPriorities[1];settings.prioritizeTrackedReagents=oldPriorities[2]
+    settings.prioritizeSelectedReagents=oldPriorities[3];settings.reorderAnimation=oldAnimation
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor filter changes preserve surviving viewport anchors and clamp empty results',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldFilters={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses}
+    local oldPriority={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+    local oldAnimation=settings.reorderAnimation
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={}
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false
+    settings.prioritizeFavorites=false;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=false;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush();v.scroll:SetHeight(2*v.rowPitch)
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+
+    local pitch=v.rowPitch
+    v.scroll.scripts.OnVerticalScroll(v.scroll,2*pitch+pitch/2)
+    eq(v.renderedState.keys[v.renderedState.first],v.visibleEntries[3].key,
+        'the first partially visible row is captured as the anchor')
+    v.entries[1].info.isUsable=false
+    local originalScrollSet,originalRender=v.scroll.SetVerticalScroll,v.Render
+    local programmaticRenders=0
+    v.scroll.SetVerticalScroll=function(scroll,value)
+        local changed=scroll:GetVerticalScroll()~=value
+        originalScrollSet(scroll,value)
+        if changed and scroll.scripts.OnVerticalScroll then scroll.scripts.OnVerticalScroll(scroll,value) end
+    end
+    v.Render=function(self,...)
+        programmaticRenders=programmaticRenders+1
+        return originalRender(self,...)
+    end
+    ns:SetSetting('vendorList','hideUnusable',true)
+    v.scroll.SetVerticalScroll=originalScrollSet
+    v.Render=originalRender
+    eq(programmaticRenders,1,'programmatic anchor adjustments do not trigger duplicate renders')
+    near(v.scroll:GetVerticalScroll(),1.5*pitch,'a removed row above the viewport adjusts the offset to preserve its anchor')
+    eq(v.visibleEntries[2].itemID,3)
+    eq(v.transition,nil,'rows whose viewport positions are unchanged receive no needless animation')
+
+    settings.reorderAnimation='off'
+    v.scroll.scripts.OnVerticalScroll(v.scroll,1.5*pitch)
+    v.entries[2].info.isUsable=false
+    ns:SetSetting('vendorList','hideUnusable',false)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,1.5*pitch)
+    ns:SetSetting('vendorList','hideUnusable',true)
+    near(v.scroll:GetVerticalScroll(),.5*pitch,'when the anchor disappears, its next surviving row takes its place with the partial offset')
+    eq(v.visibleEntries[1].itemID,3)
+    eq(v.transition,nil,'Off preserves the anchor without animation setup')
+
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=false end
+    ns:SetSetting('vendorList','hideUnusable',false)
+    ns:SetSetting('vendorList','hideUnusable',true)
+    eq(v.count,0,'all results can be filtered out')
+    eq(v.scroll:GetVerticalScroll(),0,'empty results clamp the viewport to the top')
+    eq(v.scroll.ScrollBar:GetValue(),0,'the native scrollbar value stays synchronized')
+    eq(v.transition,nil,'Off bypasses transition preparation for empty results')
+    ns:SetSetting('vendorList','hideUnusable',false)
+    eq(v.count,8,'clearing the filter restores results from an empty list')
+    eq(v.scroll:GetVerticalScroll(),0)
+
+    settings.hideUnusable=oldFilters[1];settings.hideSoldOut=oldFilters[2]
+    settings.favoritesOnly=oldFilters[3];settings.filterProfessions=oldFilters[4]
+    settings.filterClasses=oldFilters[5]
+    settings.prioritizeFavorites=oldPriority[1];settings.prioritizeTrackedReagents=oldPriority[2]
+    settings.prioritizeSelectedReagents=oldPriority[3];settings.reorderAnimation=oldAnimation
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('filter displacement uses the old scrolled position exactly once when scroll compensation changes',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFlags={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses}
+    local oldSlots={}
+    for key,value in pairs(settings.slots or {}) do oldSlots[key]=value end
+    local oldAnimation=settings.reorderAnimation
+
+    count=8;MerchantFrame.selectedTab=1
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.reorderAnimation='fast'
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+    v:Refresh(true);flush()
+    local pitch=v.rowPitch
+    v.scroll:SetHeight(2*pitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,2*pitch+pitch/2)
+    local oldViewportScroll=v.scroll:GetVerticalScroll()
+    v.entries[1].info.isUsable=false
+    v.entries[4].info.isUsable=false
+
+    ns:SetSetting('vendorList','hideUnusable',true)
+    near(v.scroll:GetVerticalScroll(),1.5*pitch,'a removed row above the anchor adjusts the scroll offset')
+    eq(v.scroll.ScrollBar:GetValue(),v.scroll:GetVerticalScroll(),'the scrollbar follows the preserved viewport')
+    local row
+    for _,candidate in ipairs(v.rows) do
+        if candidate.boundEntry and candidate.boundEntry.index==5 then row=candidate;break end
+    end
+    row=assert(row,'the surviving row below the second removal stays visible')
+    local startY=select(5,row:GetPoint(1))
+    local destinationY=-2*pitch
+    near(startY,-4*pitch+oldViewportScroll-v.scroll:GetVerticalScroll(),
+        'the row starts at its old content position compensated for the new scroll offset')
+    near(row.ztReorderTranslation.offsetY,pitch,
+        'the net viewport movement combines the two removed rows with the one-row scroll change')
+    near(startY+row.ztReorderTranslation.offsetY,destinationY,
+        'the filter translation ends exactly at the new content anchor')
+    local anchorRow
+    for _,candidate in ipairs(v.rows) do
+        if candidate.boundEntry and candidate.boundEntry.index==3 then anchorRow=candidate;break end
+    end
+    eq(anchorRow.reorderRole,nil,'the surviving anchor receives no unnecessary movement')
+    local transition=assert(v.transition)
+    row.ztReorderGroup:Finish()
+    near(select(5,row:GetPoint(1)),destinationY,'the individually completed filter row commits to its destination')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    settings.hideUnusable=oldFlags[1];settings.hideSoldOut=oldFlags[2]
+    settings.favoritesOnly=oldFlags[3];settings.filterProfessions=oldFlags[4]
+    settings.filterClasses=oldFlags[5];settings.slots=oldSlots;settings.reorderAnimation=oldAnimation
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor list preset filter timings add faster motion without changing reorder presets',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldAnimation,oldHide,oldUsable=settings.reorderAnimation,settings.hideUnusable
+    local oldPriority={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={}
+    settings.hideUnusable=false;settings.prioritizeFavorites=false
+    settings.prioritizeTrackedReagents=false;settings.prioritizeSelectedReagents=false
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush();v.scroll:SetHeight(2*v.rowPitch)
+    for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+    local presets={{'fast',.1,.25,.185},{'medium',.15,.35,.259},{'slow',.2,.5,.370}}
+    for _,preset in ipairs(presets) do
+        settings.reorderAnimation=preset[1]
+        v:Refresh(true);flush()
+        v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+        v.entries[2].info.isUsable=false
+        ns:SetSetting('vendorList','hideUnusable',true)
+        local transition=assert(v.transition,preset[1]..' filter should animate')
+        local proxy=assert(transition.proxies[1])
+        near(proxy.ztReorderTranslation.duration,preset[2],preset[1]..' removal duration')
+        near(v.rows[2].ztReorderTranslation.duration,preset[3],preset[1]..' displacement duration')
+        near(proxy.ztReorderTranslation.offsetY,6,'all presets use one quarter of row height for membership motion')
+        for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+        ns:SetSetting('vendorList','hideUnusable',false)
+        transition=assert(v.transition,preset[1]..' filter restoration should animate')
+        for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+
+        settings.prioritizeSelectedReagents=true
+        v.selectedRecipeReagents={}
+        v:ApplyFilters(false)
+        v.selectedRecipeReagents={[8]=true}
+        v:ApplyFilters(false,true)
+        transition=assert(v.transition,preset[1]..' priority transition should remain enabled')
+        local moving
+        for _,row in ipairs(v.rows) do if row.reorderRole=='arrival' then moving=row;break end end
+        assert(moving,'priority reorder should have a promoted row')
+        near(moving.ztReorderTranslation.duration,preset[4],
+            'filter presets must not change the existing priority animation duration')
+        for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+        settings.prioritizeSelectedReagents=false
+        v.selectedRecipeReagents={};settings.hideUnusable=false
+        v:Refresh(true);flush()
+        for _,entry in ipairs(v.entries) do entry.info.isUsable=true end
+    end
+
+    settings.reorderAnimation=oldAnimation;settings.hideUnusable=oldHide
+    settings.prioritizeFavorites=oldPriority[1];settings.prioritizeTrackedReagents=oldPriority[2]
+    settings.prioritizeSelectedReagents=oldPriority[3]
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor favorite membership transitions cancel safely and filter reset preserves viewport context',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount,oldTab=count,MerchantFrame.selectedTab
+    local oldHeight,oldScroll=v.scroll:GetHeight(),v.scroll:GetVerticalScroll()
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldFilters={settings.hideUnusable,settings.hideSoldOut,settings.favoritesOnly,
+        settings.filterProfessions,settings.filterClasses}
+    local oldSlots={}
+    for key,value in pairs(settings.slots or {}) do oldSlots[key]=value end
+    local oldPriority={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,
+        settings.prioritizeSelectedReagents}
+    local oldAnimation=settings.reorderAnimation
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+
+    count=8;MerchantFrame.selectedTab=1;zTweaksCharDB.vendorFavorites={[2]=true,[3]=true}
+    settings.hideUnusable=false;settings.hideSoldOut=false;settings.favoritesOnly=false
+    settings.filterProfessions=false;settings.filterClasses=false;settings.slots=nil
+    settings.prioritizeFavorites=false;settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=false;settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v:Refresh(true);flush();v.scroll:SetHeight(2*v.rowPitch)
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    local firstTransition=assert(v.transition,'favorites-only filtering shares the list transition')
+    v:ToggleFavorite(2)
+    local transition=assert(v.transition,'unfavoriting an item in favorites-only mode animates its removal')
+    local removed
+    for _,proxy in ipairs(transition.proxies) do
+        if proxy.boundEntry and proxy.boundEntry.itemID==2 then removed=proxy end
+    end
+    assert(removed,'the unfavorited item keeps its visual until the departure finishes')
+    eq(removed.reorderRole,'filterDeparture')
+    for _,proxy in ipairs(firstTransition.proxies) do
+        assert(not proxy:IsShown() or proxy.boundEntry.itemID~=1,
+            'a reused proxy cannot retain the previous transition item identity')
+    end
+
+    v.scroll.scripts.OnVerticalScroll(v.scroll,0)
+    eq(v.transition,nil,'player scrolling safely settles an active filter transition')
+    for _,proxy in ipairs(transition.proxies) do eq(proxy:IsShown(),false) end
+    for _,row in ipairs(v.rows) do
+        eq(row:GetAlpha(),1)
+        eq(row:IsMouseEnabled(),true,'settled rows regain their purchase controls')
+    end
+
+    v:ToggleFavorite(2)
+    transition=assert(v.transition,'refavoriting restores the filtered row with an arrival')
+    local restored
+    for _,row in ipairs(v.rows) do
+        if row.boundEntry and row.boundEntry.itemID==2 then restored=row;break end
+    end
+    eq(restored.reorderRole,'filterArrival')
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+
+    ns:SetSetting('vendorList','favoritesOnly',false)
+    transition=v.transition
+    if transition then for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end end
+    v.entries[1].info.isUsable=false
+    ns:SetSetting('vendorList','hideUnusable',true)
+    local pitch=v.rowPitch
+    v.scroll.scripts.OnVerticalScroll(v.scroll,2*pitch)
+    local priorityBefore=ns:GetSettings('vendorList').prioritizeFavorites
+    v:ResetFilters()
+    eq(settings.hideUnusable,false,'Reset clears restrictive filters')
+    eq(settings.prioritizeFavorites,priorityBefore,'Reset leaves sorting preferences unchanged')
+    near(v.scroll:GetVerticalScroll(),3*pitch,'Reset preserves the surviving item and its viewport position')
+    eq(v.visibleEntries[4].itemID,4)
+
+    v.searchBox:SetText('Item 3')
+    eq(v.transition,nil,'ordinary search changes stay immediate')
+    eq(v.scroll:GetVerticalScroll(),0,'search keeps its existing top-reset behavior')
+    eq(v.count,1)
+
+    settings.hideUnusable=oldFilters[1];settings.hideSoldOut=oldFilters[2]
+    settings.favoritesOnly=oldFilters[3];settings.filterProfessions=oldFilters[4]
+    settings.filterClasses=oldFilters[5];settings.slots=oldSlots
+    settings.prioritizeFavorites=oldPriority[1];settings.prioritizeTrackedReagents=oldPriority[2]
+    settings.prioritizeSelectedReagents=oldPriority[3];settings.reorderAnimation=oldAnimation
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    count=oldCount;MerchantFrame.selectedTab=oldTab;v.scroll:SetHeight(oldHeight)
+    v.searchBox:SetText('')
+    v.scroll.scripts.OnVerticalScroll(v.scroll,oldScroll)
+    v:Refresh(true);flush()
+end)
+test('vendor reorder commits completed rows and retires proxies before global cleanup',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldCount=count
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldSelected,oldTracked=v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldPriorities={settings.prioritizeFavorites,settings.prioritizeTrackedReagents,settings.prioritizeSelectedReagents}
+    local oldAnimation=settings.reorderAnimation
+    count=8
+    zTweaksCharDB.vendorFavorites={}
+    settings.prioritizeFavorites=false
+    settings.prioritizeTrackedReagents=false
+    settings.prioritizeSelectedReagents=true
+    settings.reorderAnimation='fast'
+    v.selectedRecipeReagents={}
+    v.trackedRecipeReagents={}
+    v:Refresh(true);flush()
+
+    -- One priority reorder also changes a stationary row's reagent highlight.
+    -- That gives the test a tint group to complete while movement remains active.
+    v.selectedRecipeReagents={[4]=true,[6]=true}
+    v.trackedRecipeReagents={[8]=true}
+    v:ApplyFilters(false,true)
+    local transition=assert(v.transition,'priority change should start a coordinated transition')
+    local proxy=assert(transition.proxies[1],'promoted rows should have departing visual proxies')
+    local departure=proxy.ztReorderGroup
+    local displaced
+    for _,row in ipairs(v.rows) do
+        if row.reorderRole=='displaced' and row.ztReorderGroup:IsPlaying() then displaced=row;break end
+    end
+    assert(displaced,'the reorder should include a continuously displaced row')
+    local destinationY=-((displaced.displayIndex-1)*v.rowPitch)
+    local _,_,_,_,initialY=displaced:GetPoint(1)
+    assert(initialY~=destinationY,'displaced row should begin at its old anchor')
+    eq(displaced.reorderLocked,true)
+    eq(displaced:IsMouseEnabled(),false)
+    local highlighted=v.rows[8]
+    local tintGroup=assert(highlighted.ztTintGroup)
+    eq(tintGroup:IsPlaying(),true,'stationary tracked reagent should animate its highlight')
+
+    -- Simulate native Translation completion before unrelated arrival groups.
+    departure:Finish()
+    eq(proxy.transientTranslationOffset,nil,'native translation offset is removed on completion')
+    eq(proxy:IsShown(),false,'a completed departure proxy is hidden immediately')
+    eq(v.transition,transition,'the coordinated transition remains active')
+
+    displaced.ztReorderGroup:Finish()
+    local _,_,_,_,committedY=displaced:GetPoint(1)
+    near(committedY,destinationY,'displaced row anchor is committed in its own completion callback')
+    eq(displaced.transientTranslationOffset,nil)
+    eq(displaced.reorderLocked,true,'completed rows remain locked until all rows finish')
+    eq(displaced:IsMouseEnabled(),false)
+    eq(v.transition,transition)
+
+    tintGroup:Finish()
+    eq(highlighted.ItemTintTransition:IsShown(),false,'completed old highlight layer is hidden')
+    eq(highlighted.ItemTint:IsShown(),true,'the new highlight retains its final visible state')
+    near(highlighted.ItemTint:GetAlpha(),settings.reagentHighlightOpacity)
+    eq(v.transition,transition,'highlight completion does not end movement coordination')
+
+    local lastArrival
+    for _,row in ipairs(v.rows) do
+        if row.reorderRole=='arrival' and row.ztReorderGroup:IsPlaying() then lastArrival=row.ztReorderGroup;break end
+    end
+    assert(lastArrival,'the transition should still have an arriving row active')
+    for _,group in ipairs(transition.groups) do
+        if group:IsPlaying() and group~=lastArrival then group:Finish() end
+    end
+    eq(v.transition,transition,'one remaining arrival keeps all moved controls locked')
+    local settledBeforeCleanup={}
+    for _,row in ipairs(transition.lockedRows) do
+        if row.ztReorderGroup~=lastArrival then
+            settledBeforeCleanup[row]={row:GetPoint(1)}
+        end
+    end
+    lastArrival:Finish()
+    eq(v.transition,nil,'the final completion performs coordinated cleanup')
+    for row,point in pairs(settledBeforeCleanup) do
+        local after={row:GetPoint(1)}
+        eq(after[1],point[1],'global cleanup does not move an individually settled row')
+        eq(after[5],point[5],'global cleanup preserves its committed destination')
+    end
+    for _,row in ipairs(transition.lockedRows) do
+        eq(row.reorderLocked,nil)
+        eq(row:IsMouseEnabled(),true)
+    end
+    for _,row in ipairs(transition.proxies) do eq(row:IsShown(),false) end
+
+    -- Reverse the priority direction and verify an arriving row commits before
+    -- the remaining displaced and tint work finishes.
+    v.selectedRecipeReagents={[2]=true}
+    v.trackedRecipeReagents={}
+    v:ApplyFilters(false,true)
+    transition=assert(v.transition,'reverse priority change should also animate')
+    local arrival
+    for _,row in ipairs(v.rows) do
+        if row.reorderRole=='arrival' and row.ztReorderGroup:IsPlaying() then arrival=row;break end
+    end
+    assert(arrival,'reverse movement should produce an arriving real row')
+    local arrivalY=-((arrival.displayIndex-1)*v.rowPitch)
+    arrival.ztReorderGroup:Finish()
+    local _,_,_,_,arrivalCommittedY=arrival:GetPoint(1)
+    near(arrivalCommittedY,arrivalY,'arriving row commits its final anchor immediately')
+    eq(arrival.reorderLocked,true,'arrival remains locked while the coordinated transition continues')
+    eq(arrival:IsMouseEnabled(),false)
+    for _,group in ipairs(transition.groups) do if group:IsPlaying() then group:Finish() end end
+    eq(v.transition,nil)
+
+    count=oldCount
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    settings.prioritizeFavorites,settings.prioritizeTrackedReagents,settings.prioritizeSelectedReagents=
+        oldPriorities[1],oldPriorities[2],oldPriorities[3]
+    settings.reorderAnimation=oldAnimation
+    v:Refresh(true);flush()
+end)
+test('vendor highlight controls update colors and opacity without reordering',function()
+    local oldPicker, oldCount = ColorPickerFrame,count
+    local oldFavorites = zTweaksCharDB.vendorFavorites
+    local oldSelected, oldTracked = v.selectedRecipeReagents,v.trackedRecipeReagents
+    local settings = ns:GetSettings('vendorList')
+    local favoriteColor, favoriteOpacity = settings.favoriteHighlightColor,settings.favoriteHighlightOpacity
+    local reagentColor, reagentOpacity = settings.reagentHighlightColor,settings.reagentHighlightOpacity
+    local info, picked
+    ColorPickerFrame={
+        SetupColorPickerAndShow=function(_,value) info=value end,
+        GetColorRGB=function() return picked[1],picked[2],picked[3] end,
+    }
+    count=3
+    zTweaksCharDB.vendorFavorites={[2]=true,[3]=true}
+    v:Refresh(true)
+    v.selectedRecipeReagents={[3]=true}
+    v.trackedRecipeReagents={}
+    v:ApplyFilters(true)
+    local order=v.visibleEntries
+    eq(order[1].itemID,3)
+    eq(order[2].itemID,2)
+    local function Pick(swatch, color)
+        swatch.scripts.OnClick(swatch)
+        picked=color
+        info.swatchFunc()
+    end
+    Pick(zTweaksVendorFavoriteHighlightSwatch,{.1,.2,.3})
+    eq(v.rows[2].ItemTint.color[1],.1)
+    eq(zTweaksVendorFavoriteHighlightSwatch.swatchColor[3],.3)
+    eq(v.rows[1].ItemTint.color[1],.267)
+    zTweaksVendorFavoriteHighlightOpacity:SetValue(.34)
+    near(v.rows[2].ItemTint:GetAlpha(),.34)
+    Pick(zTweaksVendorReagentHighlightSwatch,{.4,.5,.6})
+    eq(v.rows[1].ItemTint.color[1],.4)
+    info.cancelFunc()
+    eq(v.rows[1].ItemTint.color[1],.267)
+    zTweaksVendorReagentHighlightOpacity:SetValue(0)
+    eq(v.rows[1].ItemTint:IsShown(),false)
+    eq(v.rows[1].FavoriteStar:IsShown(),true)
+    eq(v.visibleEntries,order)
+    zTweaksVendorReagentHighlightOpacity:SetValue(.65)
+    eq(v.rows[1].ItemTint:IsShown(),true)
+    near(v.rows[1].ItemTint:GetAlpha(),.65)
+    ns:SetSetting('vendorList','favoriteHighlightColor',favoriteColor)
+    ns:SetSetting('vendorList','favoriteHighlightOpacity',favoriteOpacity)
+    ns:SetSetting('vendorList','reagentHighlightColor',reagentColor)
+    ns:SetSetting('vendorList','reagentHighlightOpacity',reagentOpacity)
+    ColorPickerFrame,count,zTweaksCharDB.vendorFavorites=oldPicker,oldCount,oldFavorites
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    v:Refresh(true)
+end)
+test('legacy vendor dropdown provides independent priority checkboxes',function()
+    local create, reset = CreateFrame, v.filterResetButton
+    local setWidth, setText = UIDropDownMenu_SetWidth, UIDropDownMenu_SetText
+    local initialize, addButton = UIDropDownMenu_Initialize, UIDropDownMenu_AddButton
+    local options={}
+    CreateFrame=function(kind, ...)
+        if kind=='DropdownButton' then return {SetupMenu=false} end
+        return create(kind, ...)
+    end
+    UIDropDownMenu_SetWidth=function() end
+    UIDropDownMenu_SetText=function() end
+    UIDropDownMenu_Initialize=function(dropdown, setup) setup(dropdown,1) end
+    UIDropDownMenu_AddButton=function(option) options[option.text]=option end
+    local legacy=v:CreateFilterDropdown()
+    v.filterResetButton=reset
+    CreateFrame,UIDropDownMenu_SetWidth,UIDropDownMenu_SetText=create,setWidth,setText
+    UIDropDownMenu_Initialize,UIDropDownMenu_AddButton=initialize,addButton
+    assert(options['Prioritize items'].isTitle)
+    for label,key in pairs({
+        ['Favorites first']='prioritizeFavorites',
+        ['Tracked recipe reagents first']='prioritizeTrackedReagents',
+        ['Selected recipe reagents first']='prioritizeSelectedReagents',
+    }) do
+        local option=options[label]
+        assert(option.isNotRadio and option.checked and not option.disabled)
+        option.func()
+        eq(ns:GetSettings('vendorList')[key],false)
+        ns:SetSetting('vendorList',key,true)
+    end
+    legacy:Hide()
 end)
 test('large vendors use a bounded row pool and retain native indices',function()
     assert(#v.rows<20,'300 items must not allocate 300 rows');eq(v.rows[1].ItemButton:GetID(),1);eq(MerchantItem1:IsShown(),false)
@@ -2845,6 +4537,9 @@ test('row-height slider controls list density and resizes rows live',function()
     slider:SetValue(36)
     eq(ns:GetSettings('vendorList').rowHeight,36);eq(v.rowHeight,36);eq(v.rowPitch,38)
     eq(v.iconSize,30);eq(v.rows[1]:GetHeight(),36)
+    eq(v.rows[1].ItemButton:GetWidth(),30);eq(v.rows[1].ItemButton:GetHeight(),30)
+    eq(v.rows[1].ItemButton.scale or 1,1,'resizing rows keeps item button scale at one')
+    near(v.rows[1].ItemButton.IconQuestTexture:GetWidth(),30,'quest overlay follows row-height changes')
     slider:SetValue(24)
     eq(v.rowHeight,24);eq(v.rowPitch,24);eq(v.iconSize,20)
 end)
@@ -2900,16 +4595,234 @@ test('profession and explicit class rules are cached per item',function()
     playerClass='DRUID';ns.VendorFilters:Prepare()
     knownProfessions[1]=101;knownProfessions[101]='Alchemy';ns.VendorFilters:Prepare();eq(ns.VendorFilters:ShouldHide({link='item:40',info={}},settings),false,'known recipe profession remains visible')
 end)
+test('explicit class restrictions cover consumables, reagents, recipes and misc items',function()
+    local filters=ns.VendorFilters
+    local settings={filterClasses=true}
+    local definitions={
+        [8925]={classID=0,subclassID=0}, -- Dust of Decay
+        [300]={classID=5,subclassID=0},
+        [301]={classID=9,subclassID=1},
+        [302]={classID=15,subclassID=0},
+    }
+    for id,rule in pairs(definitions) do
+        instantItemRules[id]=rule
+        tooltipResponses[id]={lines={{leftText='Classes: Rogue'}}}
+        filters.ruleCache[id]=nil
+    end
+    playerClass='DRUID';filters:Prepare()
+    local before=scanCount or 0
+    for id in pairs(definitions) do
+        local entry={link='item:'..id,info={}}
+        eq(filters:ShouldHide(entry,settings),false,'unknown category rule fails open while the deferred scan is pending')
+        if id==8925 then filters:ShouldHide(entry,settings) end
+    end
+    flush()
+    eq(scanCount,before+4,'each distinct item category is scanned once')
+    for id in pairs(definitions) do
+        eq(filters:ShouldHide({link='item:'..id,info={}},settings),true,'Druid hides an item explicitly restricted to Rogues')
+    end
+    playerClass='ROGUE';filters:Prepare()
+    for id in pairs(definitions) do
+        eq(filters:ShouldHide({link='item:'..id,info={}},settings),false,'Rogue retains explicitly allowed items')
+    end
+    playerClass='DRUID';filters:Prepare()
+    for id in pairs(definitions) do instantItemRules[id],tooltipResponses[id],filters.ruleCache[id]=nil,nil,nil end
+end)
+test('unrestricted items and multiple allowed classes are cached correctly',function()
+    local filters=ns.VendorFilters
+    local settings={filterClasses=true}
+    instantItemRules[310]={classID=7,subclassID=0}
+    instantItemRules[311]={classID=0,subclassID=0}
+    instantItemRules[312]={classID=7,subclassID=0}
+    tooltipResponses[310]={lines={{leftText='A plain reagent'}}}
+    tooltipResponses[311]={lines={{leftText='Classes: Druid, Rogue'}}}
+    tooltipResponses[312]={lines={{leftText='Classes: Unknown'}}}
+    filters.ruleCache[310],filters.ruleCache[311],filters.ruleCache[312]=nil,nil,nil
+    playerClass='DRUID';filters:Prepare()
+    local before=scanCount or 0
+    eq(filters:ShouldHide({link='item:310',info={}},settings),false)
+    eq(filters:ShouldHide({link='item:311',info={}},settings),false)
+    eq(filters:ShouldHide({link='item:312',info={}},settings),false)
+    flush()
+    eq(filters:ShouldHide({link='item:310',info={}},settings),false,'unrestricted reagent remains visible')
+    eq(filters:ShouldHide({link='item:311',info={}},settings),false,'Druid is in the allowed-class list')
+    eq(filters:ShouldHide({link='item:312',info={}},settings),false,'unknown localized class names fail open')
+    eq(filters.ruleCache[310].classScanComplete,true,'successful unrestricted result is cached')
+    eq(filters.ruleCache[312].classScanComplete,true,'a complete tooltip with an unknown class is cached fail-open')
+    playerClass='MAGE';filters:Prepare()
+    eq(filters:ShouldHide({link='item:311',info={}},settings),true,'unlisted class is filtered')
+    local after=scanCount
+    filters:ShouldHide({link='item:310',info={}},settings)
+    flush()
+    eq(scanCount,after,'cached unrestricted items are not scanned again')
+    assert(scanCount>=before+3,'all three tooltips were inspected once')
+    playerClass='DRUID';filters:Prepare()
+    instantItemRules[310],instantItemRules[311],instantItemRules[312]=nil,nil,nil
+    tooltipResponses[310],tooltipResponses[311],tooltipResponses[312]=nil,nil,nil
+    filters.ruleCache[310],filters.ruleCache[311],filters.ruleCache[312]=nil,nil,nil
+end)
+test('incomplete class tooltips fail open and allow only a bounded retry',function()
+    local filters=ns.VendorFilters
+    local settings={filterClasses=true}
+    local module=ns.modules.vendorList
+    local oldActive,oldFilter,oldShown,oldTab=module.active,ns:GetSettings('vendorList').filterClasses,MerchantFrame:IsShown(),MerchantFrame.selectedTab
+    module.active=true;MerchantFrame:Show();MerchantFrame.selectedTab=1;ns:GetSettings('vendorList').filterClasses=true
+    instantItemRules[320]={classID=0,subclassID=0}
+    tooltipResponses[320]={lines={}}
+    filters.ruleCache[320]=nil
+    playerClass='DRUID';filters:Prepare()
+    local before=scanCount or 0
+    local entry={link='item:320',info={}}
+    eq(filters:ShouldHide(entry,settings),false)
+    flush()
+    eq(filters.ruleCache[320].classScanComplete,nil,'empty tooltip is not cached as unrestricted')
+    eq(filters:ShouldHide(entry,settings),false,'missing tooltip data fails open')
+    flush()
+    eq(scanCount or 0,before+1,'an ordinary refilter does not retry unavailable data')
+    assert(type(filters.RetryClassScanForItem)=='function','item-data arrival can request the bounded retry')
+    assert(module.events and module.events.scripts.OnEvent,'Vendor List registers its item-data event handler')
+    local oldQueueRefresh=module.QueueRefresh
+    module.QueueRefresh=function() end
+    module.events.scripts.OnEvent(module.events,'GET_ITEM_INFO_RECEIVED',320,false)
+    module.QueueRefresh=oldQueueRefresh
+    flush()
+    eq(scanCount or 0,before+1,'failed item-data events do not retry an unavailable tooltip')
+    tooltipResponses[320]={lines={{leftText='Classes: Rogue'}}}
+    oldQueueRefresh=module.QueueRefresh
+    module.QueueRefresh=function() end
+    module.events.scripts.OnEvent(module.events,'GET_ITEM_INFO_RECEIVED',320,true)
+    module.QueueRefresh=oldQueueRefresh
+    flush()
+    eq(filters:ShouldHide(entry,settings),true,'the retry applies the newly available restriction')
+    local after=scanCount
+    filters:RetryClassScanForItem(320);flush()
+    eq(scanCount,after,'a successful retry is cached and never repeated')
+    instantItemRules[320],tooltipResponses[320],filters.ruleCache[320]=nil,nil,nil
+    filters:CancelClassScans()
+    module.active,ns:GetSettings('vendorList').filterClasses=oldActive,oldFilter
+    MerchantFrame.selectedTab=oldTab
+    if oldShown then MerchantFrame:Show() else MerchantFrame:Hide() end
+end)
+test('class scan processing yields when its elapsed-time budget is reached',function()
+    local filters=ns.VendorFilters
+    local settings={filterClasses=true}
+    playerClass='MAGE';filters:Prepare()
+    local before=scanCount or 0
+    profileClockMS=0;tooltipProfileCostMS=0.6
+    for id=400,407 do
+        instantItemRules[id]={classID=0,subclassID=0};filters.ruleCache[id]=nil
+        eq(filters:ShouldHide({link='item:'..id,info={}},settings),false)
+    end
+    flush()
+    eq(scanCount,before+2,'the 1 ms cooperative budget ends the batch before six tooltip calls')
+    filters:CancelClassScans();profileClockMS=0;tooltipProfileCostMS=0
+    for id=400,407 do instantItemRules[id],filters.ruleCache[id]=nil,nil end
+    playerClass='DRUID';filters:Prepare()
+end)
+test('class scan completion refreshes only when a visible row becomes hidden',function()
+    local filters=ns.VendorFilters
+    local module=ns.modules.vendorList
+    local oldActive,oldVisible,oldApply=module.active,module.visibleEntries,module.ApplyFilters
+    local oldFilter,oldShown,oldTab=ns:GetSettings('vendorList').filterClasses,MerchantFrame:IsShown(),MerchantFrame.selectedTab
+    module.active=true;module.visibleEntries={};MerchantFrame:Show();MerchantFrame.selectedTab=1
+    ns:GetSettings('vendorList').filterClasses=true
+    local refreshes,refreshRequests=0,{}
+    module.ApplyFilters=function(_, ...)
+        refreshes=refreshes+1
+        refreshRequests[refreshes]={...}
+    end
+    instantItemRules[330]={classID=0,subclassID=0}
+    tooltipResponses[330]={lines={{leftText='A plain reagent'}}};filters.ruleCache[330]=nil
+    filters:QueueClassScan('item:330');flush()
+    eq(refreshes,0,'an unrestricted scan does not rebuild the visible list')
+    instantItemRules[331]={classID=0,subclassID=0}
+    tooltipResponses[331]={lines={{leftText='Classes: Rogue'}}};filters.ruleCache[331]=nil
+    playerClass='DRUID';filters:Prepare()
+    module.visibleEntries={{itemID=331,link='item:331'}}
+    filters:QueueClassScan('item:331');flush()
+    eq(refreshes,1,'a newly hidden visible row triggers one consolidated refresh')
+    eq(refreshRequests[1][1],false)
+    eq(refreshRequests[1][2],false)
+    eq(refreshRequests[1][3],false,
+        'routine tooltip discovery refreshes the list without a filter animation')
+    instantItemRules[332]={classID=0,subclassID=0}
+    tooltipResponses[332]={lines={{leftText='Classes: Rogue'}}};filters.ruleCache[332]=nil
+    module.visibleEntries={{itemID=332,link='item:332'}}
+    filters:MarkClassScansForFilterTransition()
+    filters:QueueClassScan('item:332');flush()
+    eq(refreshes,2,'an explicit filter scan still produces only one consolidated refresh')
+    eq(refreshRequests[2][1],false)
+    eq(refreshRequests[2][2],false)
+    eq(refreshRequests[2][3],true,
+        'class restrictions discovered after the explicit filter action use a filter transition')
+    filters:CancelClassScans()
+    instantItemRules[330],instantItemRules[331],instantItemRules[332]=nil,nil,nil
+    tooltipResponses[330],tooltipResponses[331],tooltipResponses[332]=nil,nil,nil
+    filters.ruleCache[330],filters.ruleCache[331],filters.ruleCache[332]=nil,nil,nil
+    module.active,module.visibleEntries,module.ApplyFilters=oldActive,oldVisible,oldApply
+    ns:GetSettings('vendorList').filterClasses=oldFilter
+    MerchantFrame.selectedTab=oldTab
+    if oldShown then MerchantFrame:Show() else MerchantFrame:Hide() end
+    playerClass='DRUID';filters:Prepare()
+end)
+test('switching to Buyback cancels pending class scans',function()
+    local filters=ns.VendorFilters
+    local module=ns.modules.vendorList
+    local settings=ns:GetSettings('vendorList')
+    local oldActive,oldCacheTab,oldLastTab=module.active,module.cacheTab,module.lastTab
+    local oldEntries,oldVisible,oldCount=module.entries,module.visibleEntries,module.count
+    local oldFilter,oldEnabled=settings.filterClasses,settings.enabled
+    local oldShown,oldTab=MerchantFrame:IsShown(),MerchantFrame.selectedTab
+    settings.filterClasses,settings.enabled=true,true
+    module.active=true;module.cacheTab=1;module.lastTab=1
+    MerchantFrame:Show();MerchantFrame.selectedTab=1
+    instantItemRules[335]={classID=0,subclassID=0};filters.ruleCache[335]=nil
+    local before=scanCount or 0
+    filters:QueueClassScan('item:335')
+    assert(filters.queuedItems[335],'the merchant scan is pending before the tab switch')
+    MerchantFrame.selectedTab=2
+    module:Refresh(true)
+    flush()
+    eq(scanCount or 0,before,'the cancelled tooltip callback performs no Buyback scan')
+    eq(filters.queuedItems[335],nil,'pending work is removed on Buyback entry')
+    instantItemRules[335],filters.ruleCache[335]=nil,nil
+    settings.filterClasses,settings.enabled=oldFilter,oldEnabled
+    module.active,module.cacheTab,module.lastTab=oldActive,oldCacheTab,oldLastTab
+    module.entries,module.visibleEntries,module.count=oldEntries,oldVisible,oldCount
+    MerchantFrame.selectedTab=oldTab
+    if oldShown then MerchantFrame:Show() else MerchantFrame:Hide() end
+end)
+test('disabling class filtering does not request tooltip scans',function()
+    local filters=ns.VendorFilters
+    instantItemRules[340]={classID=0,subclassID=0};filters.ruleCache[340]=nil
+    local before=scanCount or 0
+    eq(filters:ShouldHide({link='item:340',info={}},{}),false)
+    flush()
+    eq(scanCount or 0,before,'class tooltips are untouched when class filtering is disabled')
+    instantItemRules[340],filters.ruleCache[340]=nil,nil
+end)
+test('existing Druid armor restrictions remain independent of tooltip class scans',function()
+    local filters=ns.VendorFilters
+    instantItemRules[341]={classID=4,subclassID=3}
+    filters.ruleCache[341]=nil
+    playerClass='DRUID';filters:Prepare()
+    local before=scanCount or 0
+    eq(filters:ShouldHide({link='item:341',info={}}, {filterClasses=true}),true,
+        'the existing Druid mail restriction is applied immediately')
+    flush()
+    eq(scanCount or 0,before,'known unusable armor is not sent to tooltip scanning')
+    instantItemRules[341],filters.ruleCache[341]=nil,nil
+end)
 test('class scans are deferred in small batches and stop cleanly on close',function()
     playerClass='MAGE';ns.VendorFilters:Prepare()
     local settings={filterClasses=true};local entries={}
     for i=100,112 do entries[#entries+1]={link='item:'..i,info={}} end
     local before=scanCount or 0
     for _,entry in ipairs(entries) do eq(ns.VendorFilters:ShouldHide(entry,settings),false) end
-    eq(scanCount,before,'tooltip parsing is deferred')
-    flush();eq(scanCount,before+6,'one deferred pass examines at most six entries')
+    eq(scanCount or 0,before,'tooltip parsing is deferred')
+    flush();eq(scanCount or 0,before+6,'one deferred pass examines at most six entries')
     ns.VendorFilters:CancelClassScans();flush()
-    eq(scanCount,before+6,'cancelled scans do not continue after the vendor closes')
+    eq(scanCount or 0,before+6,'cancelled scans do not continue after the vendor closes')
     playerClass='DRUID';ns.VendorFilters:Prepare()
 end)
 test('small vendors clamp stale scrolling and hide unused rows',function()
@@ -2944,6 +4857,268 @@ test('solid square quality border is an optional crafting style',function()
     zTweaksCraftingSquareBorderToggle.scripts.OnClick(zTweaksCraftingSquareBorderToggle)
     eq(recipeRow._ztCraftQualityBorder.edgeTop:IsShown(),false)
     eq(recipeRow._ztCraftNativeQualityBorder:IsShown(),true)
+end)
+test('crafting vendor indicators follow the recipe and merchant without buying',function()
+    local oldTexture, oldErrors = C_Texture, UIErrorsFrame
+    local oldCraftProfit = CraftProfit
+    local oldBasic, oldRecipeInfo = Enum.CraftingReagentType, C_TradeSkillUI.GetRecipeInfo
+    local oldKnown, oldItemInfo = zTweaksDB.knownVendorItems, C_MerchantFrame.GetItemInfo
+    local oldTracked, oldSchematic = C_TradeSkillUI.GetRecipesTracked, C_TradeSkillUI.GetRecipeSchematic
+    local oldBagAtlases = crafting.vendorBagAtlases
+    CraftProfit = nil
+    local oldPage = ProfessionsFrame.CraftingPage
+    local page = frame(nil,ProfessionsFrame)
+    page.RecipeList = oldPage.RecipeList
+    ProfessionsFrame.CraftingPage = page
+    local form = frame(nil,page)
+    local slot = frame(nil,form)
+    local reagent = frame(nil,slot)
+    local reagentID, recipeID, stock = 77, 501, 3
+    slot.Button, page.SchematicForm = reagent, form
+    reagent:SetSize(40,40)
+    function reagent:GetSize() return self:GetWidth(),self:GetHeight() end
+    local function bounds(region,left,right,bottom,top)
+        region.GetLeft,region.GetRight=function() return left end,function() return right end
+        region.GetBottom,region.GetTop=function() return bottom end,function() return top end
+    end
+    bounds(form,100,480,100,380)
+    bounds(slot,128,308,170,220)
+    bounds(reagent,128,168,175,215)
+    slot.Name=frame(nil,slot)
+    bounds(slot.Name,174,282,177,213)
+    local nameWidth=62
+    function slot.Name:GetStringWidth() return nameWidth end
+    function slot.Name:GetJustifyH() return 'LEFT' end
+    function reagent:GetReagent() return reagentID and {itemID=reagentID} end
+    function reagent:SetReagent(info) reagentID=info.itemID end
+    function form:Init() end
+    function form:GetRecipeInfo() return {recipeID=recipeID} end
+    local slots={slot}
+    function form:GetSlotsByReagentType() return slots end
+    function page:SelectRecipe(info) recipeID=info.recipeID;form:Init() end
+    Enum.CraftingReagentType={Basic=1}
+    C_TradeSkillUI.GetRecipeInfo=function(id) return {recipeID=id, name='Crafted reagent', learned=true} end
+    local atlasEnumerations=0
+    C_Texture={
+        GetAtlasElements=function() atlasEnumerations=atlasEnumerations+1;return {} end,
+        GetAtlasInfo=function(name)
+            if name=='Crosshair_buy_48' or name=='Crosshair_unablebuy_48' then return {width=48,height=48} end
+            if name=='services-ring-large-glowspin' then return {width=253,height=256} end
+            return {file=5}
+        end,
+    }
+    UIErrorsFrame={AddMessage=function(self, message) self.message=message end}
+    zTweaksDB.knownVendorItems={[77]=true,[78]=true}
+    local oldRecipes, oldIndex = crafting.professionRecipeIDs, crafting.recipesByOutput
+    crafting.professionRecipeIDs, crafting.recipesByOutput = {[501]=true,[502]=true}, {[77]={502}}
+    local oldTexCoord = methods.GetTexCoord
+    methods.GetTexCoord = function(self)
+        if self.atlas and not self.texCoord then return 0,0,0,1,1,0,1,1 end
+        return oldTexCoord(self)
+    end
+    C_MerchantFrame.GetItemInfo=function(index)
+        local info=oldItemInfo(index)
+        if info and index==77 then info.numAvailable=stock end
+        return info
+    end
+    local oldCount=count
+    count=1
+    MerchantFrame:Hide()
+    event('MERCHANT_CLOSED')
+    crafting:InstallRecipeNavigation()
+    form:Init()
+    local badge=assert(crafting.vendorReagentButtons[reagent])
+    local bookmark=assert(crafting.reagentTabs[reagent])
+    eq(badge:IsShown(),true);eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    eq(atlasEnumerations,0)
+    eq(bookmark:IsShown(),true)
+    local point, parent, relativePoint, x, y=badge:GetPoint()
+    eq(point,'TOPRIGHT');eq(parent,reagent);eq(relativePoint,'TOPRIGHT')
+    near(x,6,'the bag uses the fixed horizontal icon-corner overhang')
+    near(y,6,'the bag uses the fixed vertical icon-corner overhang')
+    eq(badge:GetWidth(),20);eq(badge:GetHeight(),20)
+    eq(badge.icon:GetWidth(),20);eq(badge.icon:GetHeight(),20)
+    eq(badge.icon.drawLayer,'ARTWORK');eq(badge.glow.drawLayer,'BACKGROUND')
+    eq(badge.glow:GetWidth(),38);eq(badge.glow:GetHeight(),38)
+    near(badge.glow:GetAlpha(),.85)
+    eq(badge.rotation:GetParent(),badge.glow)
+    eq(badge.rotation.looping,'REPEAT')
+    local rotation=badge.rotation.animations[1]
+    eq(rotation.animationType,'Rotation');eq(rotation.degrees,-360)
+    eq(rotation.duration,10);eq(rotation.smoothing,'NONE')
+    eq(rotation.origin,'CENTER');eq(rotation.originX,0);eq(rotation.originY,0)
+    eq(badge.pulse,nil,'the previous alpha pulse is removed')
+    eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
+    local originalPoints=badge.points
+    bounds(slot,128,285,170,220)
+    nameWidth=108
+    slot.Name:SetText('0/1 Refreshing Spring Water')
+    flush()
+    eq(badge.points,originalPoints,'a long reagent name never changes the icon-corner anchor')
+    bounds(slot,128,308,170,220)
+    nameWidth=62
+    bounds(form,100,nil,100,380)
+    form:Init()
+    eq(badge.points,originalPoints,'missing form bounds do not change the fixed anchor')
+    bounds(form,100,480,100,380)
+    form:Init()
+    local bookmarkPoint,_,bookmarkRelative = bookmark:GetPoint()
+    eq(bookmarkPoint,'RIGHT');eq(bookmarkRelative,'LEFT')
+    eq(badge.points,originalPoints,'the badge leaves the recipe shortcut bookmark in place')
+    badge.scripts.OnEnter(badge)
+    eq(GameTooltip.title,'Vendor reagent')
+    eq(GameTooltip.lines[1],'This item can be purchased from vendors.')
+    eq(GameTooltip.lines[2],'Check vendor prices before purchasing from the Auction House.')
+
+    CraftProfit={UI={PlaceSlotLines=function() end}}
+    local price=frame(nil,slot)
+    slot.cpPrice,slot.cpLineMode=price,'column'
+    price.effectiveScale=0.8
+    bounds(price,375,550,237.5,250)
+    local priceWidth, justify = 30,'RIGHT'
+    function price:GetStringWidth() return priceWidth end
+    function price:GetJustifyH() return justify end
+    event('ADDON_LOADED','CraftProfit');flush()
+    eq(badge.points,originalPoints,'CraftProfit presence does not change the badge anchor')
+    priceWidth=100
+    CraftProfit.UI:PlaceSlotLines(form)
+    CraftProfit.UI:PlaceSlotLines(form)
+    flush()
+    eq(badge.points,originalPoints,'third-party price width does not change the badge anchor')
+    CraftProfit.UI:PlaceSlotLines(form);flush()
+    eq(badge.points,originalPoints,'CraftProfit layout refreshes do not reanchor the badge')
+    price:Hide()
+    CraftProfit.UI:PlaceSlotLines(form);flush()
+    eq(badge.points,originalPoints,'hiding price text does not change the badge anchor')
+
+    local neighbor=frame(nil,form)
+    neighbor.Button=frame(nil,neighbor)
+    local neighborReagentID=78
+    neighbor.Button:SetSize(40,40)
+    function neighbor.Button:GetReagent() return {itemID=neighborReagentID} end
+    function neighbor.Button:SetReagent(info) neighborReagentID=info.itemID end
+    bounds(neighbor,302,480,230,280)
+    bounds(neighbor.Button,302,342,235,275)
+    slots={slot,neighbor}
+    form:Init()
+    local neighborBadge=assert(crafting.vendorReagentButtons[neighbor.Button])
+    eq(neighborBadge:IsShown(),true);eq(neighborBadge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    local neighborPoint,neighborParent,neighborRelative,neighborX,neighborY=neighborBadge:GetPoint()
+    eq(neighborPoint,'TOPRIGHT');eq(neighborParent,neighbor.Button);eq(neighborRelative,'TOPRIGHT')
+    near(neighborX,6);near(neighborY,6)
+    eq(neighborBadge:GetWidth(),20);eq(neighborBadge.rotation:IsPlaying(),false)
+    local neighborPoints=neighborBadge.points
+    eq(badge.points,originalPoints,'two-column reagent layouts do not change the badge anchor')
+    bounds(neighbor,302,480,170,220)
+    bounds(neighbor.Button,302,342,175,215)
+    slots={slot,neighbor}
+    slot.cpLineMode,justify='below','LEFT'
+    price.effectiveScale=1
+    bounds(price,174,300,169,180)
+    priceWidth=110
+    price:Show()
+    CraftProfit.UI:PlaceSlotLines(form);flush()
+    eq(badge.points,originalPoints,'column price placement does not change the badge anchor')
+    bounds(price,174,300,176,190)
+    CraftProfit.UI:PlaceSlotLines(form);flush()
+    eq(badge.points,originalPoints,'below-name prices do not trigger fallback positioning')
+    bounds(price,174,300,169,180)
+    nameWidth=108
+    slot.Name:SetText('0/1 A long reagent name that wraps')
+    flush()
+    eq(badge.points,originalPoints,'wrapped names do not trigger fallback positioning')
+    eq(neighborBadge.points,neighborPoints,'other reagents retain their own fixed icon-corner anchors')
+    slots={slot}
+    nameWidth=62
+    price:Hide();CraftProfit.UI:PlaceSlotLines(form);flush()
+    badge.scripts.OnClick(badge,'LeftButton')
+    ns:SetEnabled('vendorList',false)
+    eq(badge:IsShown(),false)
+    ns:SetEnabled('vendorList',true)
+    eq(badge:IsShown(),true)
+
+    MerchantFrame:Show();event('MERCHANT_SHOW');flush()
+    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    badge.scripts.OnEnter(badge)
+    eq(GameTooltip.lines[2],'Not available from the current vendor')
+    count=80
+    event('MERCHANT_UPDATE');flush()
+    eq(badge.icon:GetAtlas(),'Crosshair_buy_48')
+    eq(badge.rotation:IsPlaying(),true);eq(badge.icon:GetAlpha(),1)
+    eq(badge.glow:GetAtlas(),'services-ring-large-glowspin')
+    eq(badge.glow:IsShown(),true)
+    local playCount=badge.rotation.playCount
+    event('MERCHANT_UPDATE');flush()
+    eq(badge.rotation.playCount,playCount,'routine refreshes do not restart an active rotation')
+    eq(badge.points,originalPoints,'merchant availability changes never move the badge')
+    local purchases=#clicks
+    C_TradeSkillUI.GetRecipesTracked=function(isRecraft) return isRecraft and {} or {94200} end
+    C_TradeSkillUI.GetRecipeSchematic=function(id)
+        if id==94200 then
+            return {recipeID=id,reagentSlotSchematics={{required=true,reagents={{itemID=12}}}}}
+        end
+    end
+    event('TRACKED_RECIPE_UPDATE',94200,true);flush()
+    eq(v.visibleEntries[1].itemID,12)
+    badge.scripts.OnClick(badge,'LeftButton')
+    eq(ns:GetSettings('vendorList').prioritizeTrackedReagents,true,'a reagent shortcut preserves priorities')
+    eq(v.searchBox:GetText(),'Item 77');eq(#clicks,purchases);eq(recipeID,501)
+    ns:SetSetting('vendorList','favoritesOnly',true)
+    badge.scripts.OnClick(badge,'LeftButton')
+    assert(UIErrorsFrame.message:find('filter',1,true))
+    eq(ns:GetSettings('vendorList').favoritesOnly,true)
+    v:ResetFilters()
+
+    MerchantFrame.selectedTab=2;MerchantFrame_Update();flush()
+    eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
+    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    MerchantFrame.selectedTab=1;MerchantFrame_Update();flush()
+    stock=0;event('MERCHANT_UPDATE');flush()
+    badge.scripts.OnEnter(badge)
+    eq(GameTooltip.lines[1],'Currently out of stock')
+    eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
+    reagent:SetReagent({itemID=987654});flush()
+    eq(badge:IsShown(),false);eq(badge.itemID,nil)
+    reagentID=77;form:Init()
+    eq(crafting.vendorReagentButtons[reagent],badge)
+    eq(badge:IsShown(),true)
+    eq(badge.points,originalPoints,'reusing the badge preserves its fixed anchor')
+    stock=2;event('MERCHANT_UPDATE');flush()
+    slot:Hide()
+    eq(badge:IsShown(),false);eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
+    slot:Show();flush()
+    eq(badge.rotation:IsPlaying(),true)
+    form:Hide()
+    eq(badge:IsShown(),false);eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
+    form:Show()
+    eq(badge.rotation:IsPlaying(),true)
+    ns:SetEnabled('vendorList',false)
+    eq(badge:IsShown(),false);eq(bookmark:IsShown(),true)
+    ns:SetEnabled('vendorList',true);flush()
+    eq(badge.rotation:IsPlaying(),true)
+    zTweaksCraftingVendorReagentToggle:SetChecked(false)
+    zTweaksCraftingVendorReagentToggle.scripts.OnClick(zTweaksCraftingVendorReagentToggle)
+    eq(badge:IsShown(),false);eq(bookmark:IsShown(),true)
+    ns:SetSetting('crafting','vendorReagentIndicators',true)
+    MerchantFrame:Hide();event('MERCHANT_CLOSED')
+    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48');eq(badge.rotation:IsPlaying(),false)
+    eq(badge.glow:IsShown(),false)
+    ns:SetEnabled('crafting',false)
+    eq(badge:IsShown(),false);eq(bookmark:IsShown(),false)
+    form:Hide()
+    ns:SetEnabled('crafting',true)
+    crafting.recipeForm, crafting.recipePage, ProfessionsFrame.CraftingPage = nil, nil, oldPage
+    crafting.professionRecipeIDs, crafting.recipesByOutput = oldRecipes, oldIndex
+    crafting.vendorReagentButtons[reagent], crafting.reagentTabs[reagent] = nil, nil
+    crafting.vendorReagentButtons[neighbor.Button], crafting.reagentTabs[neighbor.Button] = nil, nil
+    crafting.vendorBagAtlases, crafting.recipeGlow = oldBagAtlases, nil
+    methods.GetTexCoord = oldTexCoord
+    C_Texture, UIErrorsFrame = oldTexture, oldErrors
+    CraftProfit = oldCraftProfit
+    Enum.CraftingReagentType, C_TradeSkillUI.GetRecipeInfo = oldBasic, oldRecipeInfo
+    C_TradeSkillUI.GetRecipesTracked, C_TradeSkillUI.GetRecipeSchematic = oldTracked, oldSchematic
+    zTweaksDB.knownVendorItems, C_MerchantFrame.GetItemInfo = oldKnown, oldItemInfo
+    count=oldCount
 end)
 test('cooldown bars are an isolated disabled module with native settings',function()
     local module=assert(ns.modules.cooldownBars,'tracked-bar module should be separately registered')

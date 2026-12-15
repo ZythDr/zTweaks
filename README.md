@@ -22,6 +22,7 @@ Loot Rolls, Loot Feed and Loot Log.
 - **Loot Log:** review personal pickups and group-roll history across sessions.
 - **Waylaid Costs:** estimate crate material costs and search for crate or
   Craftsman's Writ materials.
+- **WorldMap Pins:** share Blizzard map pins with group members who use zTweaks.
 - **Misc Tweaks:** toggle the CraftProfit summary from the crafting window.
 
 Detailed descriptions of the modules follow.
@@ -31,6 +32,16 @@ Detailed descriptions of the modules follow.
 Enabled by default. Open `/ztweaks` or Settings → AddOns → zTweaks → Vendor List
 to change the list layout. Search and all item filters are available directly
 in the vendor window's Filter dropdown, including expandable equipment-slot filters.
+
+Hover a sale item and click the star on its icon to save it as a favorite.
+Favorites are saved per character and follow the item across vendors. **Show
+favorites only** in the Filter dropdown works alongside search and other filters.
+
+Under **Prioritize items**, choose which items rise to the top. By default the
+list shows favorites first, then reagents for tracked recipes, then reagents
+for the selected recipe. Favorites are tinted gold and other prioritized
+reagents are tinted teal. Search and stock filters still control which items
+are visible.
 
 The original merchant window, footer, repair controls and tabs stay in place.
 Compact rows keep the current single-line arrangement; Relaxed rows add more
@@ -46,6 +57,12 @@ slots. Profession recipe types use item data already exposed by the client. Clas
 tooltip checks are only queued when that filter is enabled, run in small batches,
 and cache per item. Search filters cached names and does not scan tooltips.
 
+When all priorities are enabled, selected recipe reagents come first, followed
+by tracked recipe reagents and favorites. A favorited reagent keeps its star and
+uses the reagent highlight. Recipe matches are highlighted even with their sort
+priorities disabled. The Vendor List settings in `/zt` let you set the color and
+opacity for favorites and recipe reagents independently.
+
 Purchases, modified clicks, dragging, purchase-quantity selection and stack
 splitting use Blizzard's merchant handlers. The renderer creates only enough rows for the visible list
 and one partial row, reuses them while scrolling, and unregisters its vendor
@@ -60,6 +77,12 @@ quality-tinted item frame. A separate setting enables the solid square quality
 border. Output icons remain visible on trivial recipes even when Blizzard hides
 the skill-up control; item data is requested only when an output's icon, link,
 or quality is not yet available.
+
+With Vendor List enabled, known vendor reagents show a small bag near the
+right side of the row. The bag lines up with CraftProfit's price text when
+space allows. A glowing bag means the current vendor has the reagent in stock.
+Click it to search that vendor's list. **Show Vendor Reagent Indicators**
+toggles the bags in the Crafting settings.
 
 ## Edit Mode Tweaks
 
@@ -208,6 +231,23 @@ the native group-roll history. It records personal item pickups and group-roll
 results, supports search and filters, and retains eligible records across
 sessions for a configurable period. Identical personal pickups can be grouped;
 group-roll records stay separate. History is saved per character.
+
+## WorldMap Pins
+
+Open `/zt pins` to configure sharing. Turn on the circular **Map Pin Sharing**
+button on the world map, then place a Blizzard map pin with Ctrl-click or the
+native Map Pin button. Party, raid and instance group members running zTweaks
+receive the pin through addon messages.
+
+By default, incoming pins appear in chat as clickable Blizzard links. Enable
+**Automatically accept shared map pins** to place them immediately when the
+game allows it. **Protect manually placed map pins** keeps your personal pin
+and sends incoming pins to chat while it is active.
+
+The optional **Share current map pin** mouse binding sends the current pin from
+the map canvas, even when automatic broadcasting is off. Shift-clicking a
+native pin opens chat and inserts its link if chat was closed, using your
+normal chat channel.
 
 ## Misc Tweaks
 

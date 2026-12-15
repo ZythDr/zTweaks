@@ -1103,7 +1103,7 @@ function StatusBars:UpdateDayCycleStyle()
 			self.dayCycleBorder = border
 			local icon = button:CreateTexture(nil, 'BACKGROUND')
 			icon:SetSize(DAY_CYCLE_ICON_SIZE, DAY_CYCLE_ICON_SIZE)
-			icon:SetPoint('CENTER', 0, -0.5)
+			icon:SetPoint('CENTER', 0, 0)
 			self.dayCycleIcon = icon
 			SetDayCycleIcon(self, DAY_CYCLE_DAY_ATLAS)
 			button:SetScript('OnEnter', function(frame)

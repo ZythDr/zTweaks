@@ -14,12 +14,15 @@ local Crafting = {
     indexedOutputs = {},
     professionRecipeIDs = {},
     reagentTabs = {},
+    vendorReagentButtons = {},
+    vendorReagentHooks = setmetatable({}, {__mode = 'k'}),
     shortcutMaterials = {},
     recipeTrail = {},
 }
 ns:RegisterModule('crafting', Crafting, {
     enabled = true,
     squareQualityBorder = false,
+    vendorReagentIndicators = true,
 })
 
 local function IsEnabled()
@@ -320,6 +323,17 @@ local TAB_PULSE_MIN_ALPHA = 0
 local TAB_PULSE_MAX_ALPHA = .80
 
 local TAB_ATLASES = {'common-internaltab', 'common-internaltab-hover', 'common-internaltab-selected'}
+local VENDOR_BAG_ACTIVE_ATLAS = 'Crosshair_buy_48'
+local VENDOR_BAG_INACTIVE_ATLAS = 'Crosshair_unablebuy_48'
+local VENDOR_BAG_SIZE = 20
+local VENDOR_BAG_ICON_SIZE = 19
+local VENDOR_BAG_OFFSET_X, VENDOR_BAG_OFFSET_Y = 6, 6
+local VENDOR_BAG_IDLE_ALPHA = .75
+local VENDOR_BAG_GLOW_ATLAS = 'services-ring-large-glowspin'
+local VENDOR_BAG_GLOW_SIZE = 36
+local VENDOR_BAG_GLOW_ALPHA = .85
+local VENDOR_BAG_GLOW_ROTATION_DURATION = 10
+local VENDOR_UPDATED_EVENT = 'zTweaks.VendorList.Updated'
 -- Common classic vendor supplies. Prefer other required ingredients when present.
 local VENDOR_REAGENTS = {
     [2320] = true, [2321] = true, [4291] = true, [8343] = true, [14341] = true, -- Thread
@@ -608,6 +622,204 @@ function Crafting:FindReagentRecipe(itemID, currentID)
     end
 end
 
+local function GetVendorList()
+    local vendor = ns.modules.vendorList
+    local settings = vendor and ns:GetSettings('vendorList')
+    if settings and settings.enabled and vendor.IsKnownVendorItem and vendor.GetCurrentVendorItem
+        and vendor.IsMerchantListAvailable and vendor.SearchForItem then
+        return vendor
+    end
+end
+
+local function FindVendorBagAtlases()
+    local getAtlas = C_Texture and C_Texture.GetAtlasInfo
+    if SafeCall(getAtlas, VENDOR_BAG_ACTIVE_ATLAS) and SafeCall(getAtlas, VENDOR_BAG_INACTIVE_ATLAS) then
+        return {active = VENDOR_BAG_ACTIVE_ATLAS, inactive = VENDOR_BAG_INACTIVE_ATLAS}
+    end
+end
+
+local function ShowVendorBagTooltip(button)
+    if not button.itemID then return end
+    GameTooltip:SetOwner(button, 'ANCHOR_LEFT')
+    local state = button.state
+    if state == 'available' then
+        GameTooltip:SetText('Available from this vendor')
+        GameTooltip:AddLine('Click to find this item in the Vendor List', 0, 1, 0, true)
+    elseif state == 'soldOut' or state == 'pending' then
+        GameTooltip:SetText('Sold by this vendor')
+        GameTooltip:AddLine(state == 'soldOut' and 'Currently out of stock' or 'Checking availability', 1, 1, 1)
+    else
+        GameTooltip:SetText('Vendor reagent')
+        GameTooltip:AddLine('This item can be purchased from vendors.', 1, 1, 1, true)
+        if state == 'unrelated' then GameTooltip:AddLine('Not available from the current vendor', 1, 1, 1) end
+        GameTooltip:AddLine('Check vendor prices before purchasing from the Auction House.', 1, .82, 0, true)
+    end
+    GameTooltip:Show()
+end
+
+local vendorSearchErrors = {
+    filtered = 'The current Vendor List filters hide this item.',
+    ['item-data-pending'] = 'The vendor item name is still loading.',
+}
+
+local function SearchVendorReagent(button, mouseButton)
+    if mouseButton ~= 'LeftButton' or not button:IsVisible() or button.state ~= 'available' then return end
+    local vendor = GetVendorList()
+    if not vendor or not vendor:IsMerchantListAvailable() then return end
+    local offer = vendor:GetCurrentVendorItem(button.itemID)
+    if not offer or offer.inStock ~= true then return end
+    local ok, reason = vendor:SearchForItem(button.itemID)
+    local message = not ok and vendorSearchErrors[reason]
+    if message and UIErrorsFrame then UIErrorsFrame:AddMessage(message, 1, .82, 0) end
+end
+
+local function ApplyVendorReagentState(button, itemID, state, atlases)
+    local active = state == 'available'
+    local idle = state == 'known'
+    local changed = button.itemID ~= itemID or button.state ~= state
+    button.itemID, button.state = itemID, state
+    if changed then button.icon:SetAtlas((active or idle) and atlases.active or atlases.inactive, false) end
+    button.icon:SetAlpha(idle and VENDOR_BAG_IDLE_ALPHA or 1)
+    button:EnableMouse(true)
+    if button.SetMouseClickEnabled then button:SetMouseClickEnabled(active) end
+    button:Show()
+    local glowing = active and button.hasGlow and button:IsVisible()
+    button.glow:SetShown(glowing)
+    if glowing and not button.rotation:IsPlaying() then
+        button.rotation:Play()
+    elseif not glowing and button.rotation and button.rotation:IsPlaying() then
+        button.rotation:Stop()
+    end
+    if changed and GameTooltip:IsOwned(button) and GameTooltip:IsShown() then ShowVendorBagTooltip(button) end
+end
+
+local function CreateVendorReagentButton(anchor)
+    local button = CreateFrame('Button', nil, anchor)
+    button:SetFrameLevel(anchor:GetFrameLevel() + 1)
+    button:SetSize(VENDOR_BAG_SIZE, VENDOR_BAG_SIZE)
+    button:SetPoint('TOPRIGHT', anchor, 'TOPRIGHT', VENDOR_BAG_OFFSET_X, VENDOR_BAG_OFFSET_Y)
+    button:RegisterForClicks('LeftButtonUp')
+    button.icon = button:CreateTexture(nil, 'ARTWORK')
+    button.icon:SetSize(VENDOR_BAG_ICON_SIZE, VENDOR_BAG_ICON_SIZE)
+    button.icon:SetPoint('CENTER', button, 'CENTER', -1, 1)
+    button.glow = button:CreateTexture(nil, 'BACKGROUND')
+    button.glow:SetSize(VENDOR_BAG_GLOW_SIZE, VENDOR_BAG_GLOW_SIZE)
+    button.glow:SetPoint('CENTER', button, 'CENTER', 0, -2)
+    button.glow:SetAlpha(VENDOR_BAG_GLOW_ALPHA)
+    button.hasGlow = not not (C_Texture and SafeCall(C_Texture.GetAtlasInfo, VENDOR_BAG_GLOW_ATLAS))
+    if button.hasGlow then
+        button.glow:SetAtlas(VENDOR_BAG_GLOW_ATLAS, false)
+        button.rotation = button.glow:CreateAnimationGroup()
+        button.rotation:SetLooping('REPEAT')
+        local rotation = button.rotation:CreateAnimation('Rotation')
+        rotation:SetOrigin('CENTER', 0, 0)
+        rotation:SetDegrees(-360)
+        rotation:SetDuration(VENDOR_BAG_GLOW_ROTATION_DURATION)
+        rotation:SetSmoothing('NONE')
+    end
+
+    button:SetScript('OnEnter', ShowVendorBagTooltip)
+    button:SetScript('OnLeave', HideTabTooltip)
+    button:SetScript('OnClick', SearchVendorReagent)
+    button:SetScript('OnHide', function(self)
+        self.itemID, self.state = nil, nil
+        self:EnableMouse(false)
+        self.icon:SetTexture(nil)
+        if self.rotation and self.rotation:IsPlaying() then self.rotation:Stop() end
+        self.glow:Hide()
+        HideTabTooltip(self)
+    end)
+    button:Hide()
+    return button
+end
+
+function Crafting:HideVendorReagents()
+    for _, button in pairs(self.vendorReagentButtons) do button:Hide() end
+end
+
+function Crafting:QueueVendorReagentRefresh()
+    local form = self.recipeForm
+    if self.vendorReagentRefreshPending or not (form and form:IsVisible() and IsEnabled()
+        and ns:GetSettings('crafting').vendorReagentIndicators and GetVendorList()) then return end
+    self.vendorReagentRefreshPending = true
+    C_Timer.After(0, function()
+        self.vendorReagentRefreshPending = nil
+        self:UpdateVendorReagents()
+    end)
+end
+
+function Crafting:WatchVendorReagentSlot(slot)
+    if self.vendorReagentHooks[slot] then return end
+    self.vendorReagentHooks[slot] = true
+    local anchor = slot.Button
+    local function QueueRefresh()
+        local button = self.vendorReagentButtons[anchor]
+        local reagent = SafeCall(anchor.GetReagent, anchor)
+        if button and button.itemID ~= (reagent and reagent.itemID) then button:Hide() end
+        self:QueueVendorReagentRefresh()
+    end
+    for _, method in ipairs({'Init', 'SetReagent', 'Clear'}) do
+        if anchor[method] then hooksecurefunc(anchor, method, QueueRefresh) end
+    end
+    slot:HookScript('OnShow', QueueRefresh)
+    slot:HookScript('OnHide', function()
+        local button = self.vendorReagentButtons[anchor]
+        if button then button:Hide() end
+    end)
+end
+
+function Crafting:UpdateVendorReagents()
+    local form = self.recipeForm
+    if not (form and form:IsVisible() and not form.isInspection and not form.forCraftingOrders
+        and IsEnabled() and ns:GetSettings('crafting').vendorReagentIndicators) then
+        self:HideVendorReagents()
+        return
+    end
+    local vendor = GetVendorList()
+    if not vendor then self:HideVendorReagents(); return end
+    local info = SafeCall(form.GetRecipeInfo, form)
+    if not (info and info.recipeID) then self:HideVendorReagents(); return end
+
+    local slots, seen = {}, {}
+    local reagentTypes = Enum and Enum.CraftingReagentType
+    for _, key in ipairs({'Basic', 'Modifying', 'Finishing'}) do
+        local reagentType = reagentTypes and reagentTypes[key]
+        local group = reagentType ~= nil and SafeCall(form.GetSlotsByReagentType, form, reagentType)
+        for _, slot in ipairs(group or {}) do
+            if slot.Button and slot:IsVisible() and slot.Button:IsVisible() then slots[#slots + 1] = slot end
+        end
+    end
+    local vendorOpen = vendor:IsMerchantListAvailable()
+    for _, slot in ipairs(slots) do
+        local anchor = slot.Button
+        self:WatchVendorReagentSlot(slot)
+        local reagent = SafeCall(anchor.GetReagent, anchor)
+        local itemID = reagent and reagent.itemID
+        if itemID and vendor:IsKnownVendorItem(itemID) then
+            if self.vendorBagAtlases == nil then self.vendorBagAtlases = FindVendorBagAtlases() or false end
+            if not self.vendorBagAtlases then break end
+            local offer = vendorOpen and vendor:GetCurrentVendorItem(itemID)
+            local state = 'known'
+            if vendorOpen then
+                if not offer then state = 'unrelated'
+                elseif offer.inStock == true then state = 'available'
+                elseif offer.inStock == false then state = 'soldOut'
+                else state = 'pending' end
+            end
+            local button = self.vendorReagentButtons[anchor]
+            if not button then
+                button = CreateVendorReagentButton(anchor)
+                self.vendorReagentButtons[anchor] = button
+            end
+            ApplyVendorReagentState(button, itemID, state, self.vendorBagAtlases)
+            seen[anchor] = true
+        end
+    end
+    for anchor, button in pairs(self.vendorReagentButtons) do
+        if not seen[anchor] then button:Hide() end
+    end
+end
+
 function Crafting:NavigateRecipe(recipeID, back)
     local form, page = self.recipeForm, self.recipePage
     if not (IsEnabled() and form and form:IsVisible() and recipeID) then return end
@@ -630,6 +842,7 @@ function Crafting:UpdateRecipeArrows()
     local form = self.recipeForm
     if not (IsEnabled() and form and form:IsVisible()) or form.isInspection or form.forCraftingOrders then
         self:HideRecipeArrows()
+        self:HideVendorReagents()
         return
     end
     local info = SafeCall(form.GetRecipeInfo, form)
@@ -642,7 +855,7 @@ function Crafting:UpdateRecipeArrows()
         local profession = SafeCall(C_TradeSkillUI.GetBaseProfessionInfo)
         self.shortcutProfession = profession and profession.professionName
     end
-    if not recipeID then return end
+    if not recipeID then self:HideVendorReagents(); return end
     if self.recipeBack then self.recipeBack:Hide() end
 
     local previousID = self.recipeTrail[#self.recipeTrail]
@@ -675,6 +888,23 @@ function Crafting:UpdateRecipeArrows()
         if not seen[reagent] then tab:Hide() end
     end
     RefreshRecipeGlow()
+    self:UpdateVendorReagents()
+end
+
+function Crafting:GetSelectedVendorRecipe()
+    local form = self.recipeForm
+    if not (form and form:IsVisible()) or form.isInspection or form.forCraftingOrders then return end
+    local info = SafeCall(form.GetRecipeInfo, form)
+    if info then
+        local isRecraft = form.isRecraft or info.isRecraft
+        return info.recipeID, form.recipeSchematic, isRecraft == true, SafeCall(form.GetCurrentRecipeLevel, form)
+    end
+end
+
+local function NotifyVendorRecipeChanged()
+    if EventRegistry and EventRegistry.TriggerEvent then
+        EventRegistry:TriggerEvent('zTweaks.Crafting.SelectedRecipeChanged')
+    end
 end
 
 function Crafting:InstallRecipeNavigation()
@@ -684,12 +914,24 @@ function Crafting:InstallRecipeNavigation()
     if not (form and form.Init and form.GetSlotsByReagentType and page.SelectRecipe and hooksecurefunc) then return end
     self.recipePage, self.recipeForm = page, form
 
-    hooksecurefunc(form, 'Init', function() self:UpdateRecipeArrows() end)
-    form:HookScript('OnShow', function() self:UpdateRecipeArrows() end)
-    form:HookScript('OnHide', function() self:HideRecipeArrows() end)
+    local function RefreshRecipe()
+        self:UpdateRecipeArrows()
+        self:QueueVendorReagentRefresh()
+        NotifyVendorRecipeChanged()
+    end
+    hooksecurefunc(form, 'Init', RefreshRecipe)
+    form:HookScript('OnShow', RefreshRecipe)
+    form:HookScript('OnSizeChanged', function() self:QueueVendorReagentRefresh() end)
+    form:HookScript('OnHide', function()
+        self:HideRecipeArrows()
+        self:HideVendorReagents()
+        NotifyVendorRecipeChanged()
+    end)
     page:HookScript('OnHide', function()
         self.recipeTrail, self.selectedRecipeID = {}, nil
         self:HideRecipeArrows()
+        self:HideVendorReagents()
+        NotifyVendorRecipeChanged()
     end)
 end
 
@@ -914,25 +1156,31 @@ function Crafting:InstallHook()
     return true
 end
 
-function Crafting:OnSettingsChanged()
+function Crafting:OnSettingsChanged(setting)
+    if setting == 'vendorReagentIndicators' then self:UpdateVendorReagents(); return end
     if IsEnabled() then
         self:InstallHook()
         self:ApplyVisibleRows()
         self:WarmProfessionRecipes()
+        self:UpdateVendorReagents()
     else
         self:CancelRecipeWarmup()
         self.recipeTrail, self.selectedRecipeID = {}, nil
         self:HideRecipeArrows()
+        self:HideVendorReagents()
         self:RestoreRows()
         if self.events and not next(self.pendingItemIDs) then self.events:UnregisterEvent('ITEM_DATA_LOAD_RESULT') end
     end
 end
 
 function Crafting:Initialize()
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback(VENDOR_UPDATED_EVENT, self.UpdateVendorReagents, self)
+    end
     self.events = CreateFrame('Frame')
     self.events:SetScript('OnEvent', function(_, event, first, second)
         if event == 'ADDON_LOADED' then
-            if self:InstallHook() and IsEnabled() then
+            if not self.hooked and self:InstallHook() and IsEnabled() then
                 self:ApplyVisibleRows()
                 self:WarmProfessionRecipes()
             end
@@ -940,17 +1188,20 @@ function Crafting:Initialize()
         elseif event == 'ITEM_DATA_LOAD_RESULT' then
             self:OnItemDataResult(first, second)
         elseif event == 'TRADE_SKILL_SHOW' or event == 'TRADE_SKILL_LIST_UPDATE' then
+            self:InstallRecipeNavigation()
             self:WarmProfessionRecipes()
         end
     end)
     self.events:RegisterEvent('ADDON_LOADED')
     self.events:RegisterEvent('TRADE_SKILL_SHOW')
     self.events:RegisterEvent('TRADE_SKILL_LIST_UPDATE')
+    self:InstallRecipeNavigation()
     if IsEnabled() then
         self:InstallHook()
         self:ApplyVisibleRows()
         self:WarmProfessionRecipes()
     end
+    if self.hooked then self.events:UnregisterEvent('ADDON_LOADED') end
     return true
 end
 

@@ -120,6 +120,11 @@ SATIN_REFERENCE_RADIUS = 100
 SATIN_MAX_WIDTH = 32
 SATIN_RIM_WIDTH_RATIO = .0045
 SATIN_BRIGHTNESS_STOPS = ((0, .65), (.15, .80), (.50, .95), (.80, 1), (1, .89))
+SATIN_SEPARATOR_REACH = 7.0
+SATIN_SEPARATOR_ALPHA_STOPS = (
+    (0, .95), (.5, .80), (1, .65), (2, .42), (3, .25), (4, .13),
+    (5, .06), (6, .02), (7, 0),
+)
 
 
 def save_satin_halves(name, shade, alpha):
@@ -159,12 +164,46 @@ def generate_satin():
     Image.fromarray(strip).save(OUTPUT / "RadialSatinStrip.tga", compression="tga_rle")
 
 
+def generate_satin_separator():
+    """Generate full annular masks with mirrored soft shadows at north and south."""
+    supersampling = 4
+    axis = (np.arange(SIZE * supersampling, dtype=np.float32) + .5) / supersampling - SIZE / 2
+    x, y = np.meshgrid(axis, axis)
+    radius = np.hypot(x, y)
+    outer = SIZE * SATIN_OUTER_RADIUS_RATIO
+
+    for width in range(1, SATIN_MAX_WIDTH + 1):
+        inner = outer * SATIN_REFERENCE_RADIUS / (SATIN_REFERENCE_RADIUS + width)
+        coverage = np.clip(np.minimum(radius - inner, outer - radius) * supersampling + .5, 0, 1)
+        reference_radius = radius * SATIN_REFERENCE_RADIUS / outer
+        angle_from_endpoint = np.arctan2(np.abs(x), np.abs(y))
+        distance = angle_from_endpoint * reference_radius
+        alpha = smooth_profile(distance / SATIN_SEPARATOR_REACH,
+                               tuple((position / SATIN_SEPARATOR_REACH, value)
+                                     for position, value in SATIN_SEPARATOR_ALPHA_STOPS))
+        alpha = np.clip(alpha * coverage, 0, 1)
+        alpha8 = np.rint(alpha * 255).astype(np.uint8)
+        alpha_image = Image.fromarray(alpha8, 'L').resize(
+            (SIZE, SIZE), Image.Resampling.LANCZOS)
+        final_axis = np.arange(SIZE, dtype=np.float32) + .5 - SIZE / 2
+        final_x, final_y = np.meshgrid(final_axis, final_axis)
+        final_radius = np.hypot(final_x, final_y)
+        final_inner = outer * SATIN_REFERENCE_RADIUS / (SATIN_REFERENCE_RADIUS + width)
+        final_alpha = np.asarray(alpha_image).copy()
+        final_alpha[(final_radius < final_inner) | (final_radius >= outer)] = 0
+        image = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+        image.putalpha(Image.fromarray(final_alpha, 'L'))
+        image.save(OUTPUT / f'RadialSatinShadow{width:02d}.tga', compression='tga_rle')
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--style", choices=("classic", "satin", "all"), default="all")
+    parser.add_argument("--style", choices=("classic", "satin", "satin-shadow", "all"), default="all")
     style = parser.parse_args().style
     if style in ("classic", "all"):
         generate_classic()
         generate_glow_spark()
     if style in ("satin", "all"):
         generate_satin()
+    if style in ("satin-shadow", "all"):
+        generate_satin_separator()

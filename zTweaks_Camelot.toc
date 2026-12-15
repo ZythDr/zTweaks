@@ -3,7 +3,7 @@
 ## Title: zTweaks
 ## Notes: Lightweight, modular quality-of-life improvements for the Blizzard UI.
 ## Author: ZythDr
-## Version: 0.6.4
+## Version: 0.7.0
 ## SavedVariables: zTweaksDB
 ## SavedVariablesPerCharacter: zTweaksCharDB
 ## Category: UI Improvements
@@ -30,4 +30,6 @@ Modules\AddonCompartment.lua
 Modules\AddonCompartmentOptions.lua
 Modules\WaylaidMaterials.lua
 Modules\WaylaidCosts.lua
+Modules\WorldMapPings.lua
+Modules\WorldMapPingsOptions.lua
 Options.lua

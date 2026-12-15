@@ -3,18 +3,247 @@ local VendorList = {rows = {}, entries = {}, visibleEntries = {}, active = false
 local slotDefaults = {}
 for _, option in ipairs(ns.VendorFilters.slotOptions) do slotDefaults[option.key] = true end
 ns:RegisterModule('vendorList', VendorList, {
-    enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false,
+    enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false, favoritesOnly = false,
+    prioritizeFavorites = true, prioritizeTrackedReagents = true, prioritizeSelectedReagents = true,
+    reorderAnimation = 'fast',
+    favoriteHighlightColor = {0.84, 0.65, 0.24}, favoriteHighlightOpacity = 0.12,
+    reagentHighlightColor = {0.267, 0.624, 0.608}, reagentHighlightOpacity = 0.20,
     filterProfessions = false, filterClasses = false, sizeOverride = false,
     itemTextSize = 14, currencySize = 14, slots = slotDefaults,
 })
 local updateEvents = {'MERCHANT_UPDATE', 'MERCHANT_FILTER_ITEM_UPDATE', 'PLAYER_MONEY',
     'BAG_UPDATE_DELAYED', 'CURRENCY_DISPLAY_UPDATE', 'GET_ITEM_INFO_RECEIVED'}
 local QUANTITY_BUTTON_WIDTH = 14
+local ITEM_ICON_LEFT_INSET = 2
+local ITEM_BUTTON_ART_REGIONS = {
+    'Icon', 'IconBorder', 'IconQuestTexture', 'Count', 'Stock', 'Cooldown',
+    'Flash', 'NewItemTexture', 'IconOverlay',
+}
+local ITEM_BUTTON_ART_TEXTURE_GETTERS = {'GetNormalTexture', 'GetPushedTexture', 'GetHighlightTexture'}
+local FAVORITE_STAR_WIDTH, FAVORITE_STAR_HEIGHT = 15, 14.25
+local FAVORITE_STAR_ATLAS, UNFAVORITED_STAR_ATLAS = 'tradeskills-star', 'tradeskills-star-off'
+local FAVORITE_STAR_HIT_INSET = 1
+local FAVORITES_FILTER_LABEL = 'Show favorites only'
+local FAVORITES_FILTER_DESCRIPTION = 'Show only items this character has marked as favorites.'
+local REORDER_PRESETS = {
+    fast = {duration = 0.250, distance = 0.30, overlap = 0.50,
+        filter = {membershipDuration = 0.100, displacedDuration = 0.250, distance = 0.25}},
+    medium = {duration = 0.350, distance = 0.50, overlap = 0.50,
+        filter = {membershipDuration = 0.150, displacedDuration = 0.350, distance = 0.25}},
+    slow = {duration = 0.500, distance = 0.70, overlap = 0.50,
+        filter = {membershipDuration = 0.200, displacedDuration = 0.500, distance = 0.25}},
+}
+local FILTER_SETTINGS = {
+    hideUnusable = true, hideSoldOut = true, favoritesOnly = true,
+    filterProfessions = true, filterClasses = true, slots = true,
+}
+local REORDER_DEPARTURE_FRACTION, REORDER_DISPLACED_FRACTION = 0.52, 0.94
+-- Long moves shortcut at three row pitches, including spacing from the configured row height.
+local SHORTCUT_THRESHOLD_ROWS = 3
 -- Blizzard's MoneyFrame places the final coin 13 px inside the frame itself.
 local MONEY_FRAME_RIGHT_INSET, ALT_CURRENCY_RIGHT_INSET = 7, 17
 local SCROLLBAR_WIDTH, SCROLLBAR_OFFSET = 8, 1
 local MERCHANT_LIST_BOTTOM, BUYBACK_LIST_BOTTOM = 86, 34
 local unpackValues = unpack or table.unpack
+local currentVendorItems
+local watchedCraftProfit, providerUpdatePending
+local VENDOR_UPDATED_EVENT = 'zTweaks.VendorList.Updated'
+local PRIORITY_OPTIONS = {
+    {key = 'prioritizeSelectedReagents', label = 'Selected recipe reagents first',
+        description = 'Prioritize reagents for the selected profession recipe.'},
+    {key = 'prioritizeTrackedReagents', label = 'Tracked recipe reagents first',
+        description = 'Prioritize tracked recipe reagents after the selected recipe.'},
+    {key = 'prioritizeFavorites', label = 'Favorites first',
+        description = 'Move favorites ahead of regular stock, after prioritized recipe reagents.'},
+}
+local professionEvents = {
+    'TRADE_SKILL_SHOW', 'TRADE_SKILL_CLOSE', 'TRADE_SKILL_LIST_UPDATE',
+    'TRADE_SKILL_DATA_SOURCE_CHANGED', 'TRADE_SKILL_DETAILS_UPDATE',
+}
+
+local function IsItemID(value)
+    return type(value) == 'number' and value > 0 and value % 1 == 0
+end
+
+local function IsPurchasePrice(value)
+    return type(value) == 'number' and value > 0 and value < math.huge
+end
+
+local function NotifyVendorUpdate(reason)
+    if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent(VENDOR_UPDATED_EVENT, reason) end
+end
+
+local function QueueProviderUpdate()
+    if providerUpdatePending then return end
+    providerUpdatePending = true
+    C_Timer.After(0, function()
+        providerUpdatePending = nil
+        NotifyVendorUpdate('knowledge')
+    end)
+end
+
+local function WatchCraftProfit()
+    local addon = _G.CraftProfit
+    if type(addon) ~= 'table' or addon == watchedCraftProfit or type(addon.On) ~= 'function' then return end
+    if pcall(addon.On, addon, 'VENDOR_UPDATED', QueueProviderUpdate) then watchedCraftProfit = addon end
+end
+
+function VendorList:IsKnownVendorItem(itemID)
+    if not IsItemID(itemID) then return false end
+    local known = zTweaksDB and zTweaksDB.knownVendorItems
+    if currentVendorItems and currentVendorItems[itemID] then return true end
+    if type(known) == 'table' and known[itemID] == true then return true end
+
+    local craftProfit = _G.CraftProfit
+    local vendor = type(craftProfit) == 'table' and craftProfit.Vendor
+    if type(vendor) == 'table' and type(vendor.GetPrice) == 'function' then
+        local ok, price = pcall(vendor.GetPrice, vendor, itemID)
+        if ok and IsPurchasePrice(price) then return true end
+    end
+    local auctionator = _G.Auctionator
+    local api = type(auctionator) == 'table' and auctionator.API
+    local v1 = type(api) == 'table' and api.v1
+    if type(v1) == 'table' and type(v1.GetVendorPriceByItemID) == 'function' then
+        local ok, price = pcall(v1.GetVendorPriceByItemID, ns.name, itemID)
+        if ok and IsPurchasePrice(price) then return true end
+    end
+    return false
+end
+
+function VendorList:GetCurrentVendorItem(itemID)
+    local item = IsItemID(itemID) and currentVendorItems and currentVendorItems[itemID]
+    if item then
+        return {name = item.name, inStock = item.inStock, merchantIndex = item.merchantIndex, entryCount = item.entryCount}
+    end
+    return nil
+end
+
+function VendorList:IsMerchantListAvailable()
+    return self.active and MerchantFrame.selectedTab ~= 2 and self.scroll:IsVisible() and self.searchBox:IsVisible()
+end
+
+function VendorList:SearchForItem(itemID)
+    if not self:IsMerchantListAvailable() then return false, 'unavailable' end
+    local item = IsItemID(itemID) and currentVendorItems and currentVendorItems[itemID]
+    if not item then return false, 'not-offered' end
+    if not item.name then return false, 'item-data-pending' end
+    self.searchBox:SetText(item.name)
+    for _, entry in ipairs(self.visibleEntries) do
+        if entry.itemID == itemID then return true end
+    end
+    return false, 'filtered'
+end
+
+local function ReadRecipeReagents(recipeID, isRecraft, level, schematic)
+    if type(schematic) ~= 'table' or type(schematic.reagentSlotSchematics) ~= 'table'
+        or (schematic.recipeID and schematic.recipeID ~= recipeID) then
+        if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) then return end
+        local ok, data = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, isRecraft, level)
+        if not ok or type(data) ~= 'table' or type(data.reagentSlotSchematics) ~= 'table'
+            or (data.recipeID and data.recipeID ~= recipeID) then return end
+        schematic = data
+    end
+    local ids = {}
+    local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
+    for _, slot in ipairs(schematic.reagentSlotSchematics) do
+        if slot.required or (slot.required == nil and basic ~= nil and slot.reagentType == basic) then
+            local reagents = slot.reagents
+            if type(reagents) ~= 'table' or #reagents == 0 then return end
+            for _, reagent in ipairs(reagents) do
+                if IsItemID(reagent.itemID) then ids[reagent.itemID] = true end
+            end
+        end
+    end
+    return ids
+end
+
+local function SameReagentItems(before, after)
+    if before == after then return true end
+    for itemID in pairs(before or {}) do
+        if not (after and after[itemID]) then return false end
+    end
+    for itemID in pairs(after or {}) do
+        if not (before and before[itemID]) then return false end
+    end
+    return true
+end
+
+function VendorList:RefreshSelectedRecipe()
+    local crafting = ns.modules.crafting
+    local recipeID, schematic, isRecraft, level
+    if crafting and crafting.GetSelectedVendorRecipe then
+        recipeID, schematic, isRecraft, level = crafting:GetSelectedVendorRecipe()
+    end
+    local previous = self.selectedRecipeReagents
+    if IsItemID(recipeID) then
+        if schematic and self.selectedVendorSchematic == schematic and self.selectedVendorRecipeID == recipeID
+            and previous then return false end
+        self.selectedRecipeReagents = ReadRecipeReagents(recipeID, isRecraft, level, schematic)
+    else
+        self.selectedRecipeReagents = nil
+    end
+    self.selectedVendorSchematic, self.selectedVendorRecipeID = schematic, recipeID
+    return not SameReagentItems(previous, self.selectedRecipeReagents)
+end
+
+function VendorList:RefreshTrackedRecipes()
+    local prior = self.trackedRecipeCache or {}
+    local cache, reagents, seen = {}, {}, {}
+    local missing, listUnavailable = 0, false
+    local getTracked = C_TradeSkillUI and C_TradeSkillUI.GetRecipesTracked
+    if getTracked and C_TradeSkillUI.GetRecipeSchematic then
+        for _, isRecraft in ipairs({false, true}) do
+            local ok, recipeIDs = pcall(getTracked, isRecraft)
+            if ok and type(recipeIDs) == 'table' then
+                for _, id in ipairs(recipeIDs) do
+                    if IsItemID(id) then
+                        local key = isRecraft and -id or id
+                        if not seen[key] then
+                            seen[key] = true
+                            local items = prior[key] or ReadRecipeReagents(id, isRecraft)
+                            cache[key] = items
+                            if items then
+                                for itemID in pairs(items) do reagents[itemID] = true end
+                            else
+                                missing = missing + 1
+                            end
+                        end
+                    end
+                end
+            else
+                listUnavailable = true
+            end
+        end
+    else
+        listUnavailable = true
+    end
+    local changed = not SameReagentItems(self.trackedRecipeReagents, reagents)
+    self.trackedRecipeCache, self.trackedRecipeReagents = cache, reagents
+    self.trackedRecipeMissing, self.trackedRecipeListUnavailable = missing, listUnavailable
+    return changed
+end
+
+function VendorList:QueueRecipeRefresh(refreshTracked)
+    if not ns:GetSettings('vendorList').enabled then return end
+    self.refreshTrackedRecipes = self.refreshTrackedRecipes or refreshTracked
+    if self.recipeRefreshPending then return end
+    self.recipeRefreshPending = true
+    C_Timer.After(0, function()
+        local shouldRefreshTracked = self.refreshTrackedRecipes
+        self.recipeRefreshPending, self.refreshTrackedRecipes = nil, nil
+        local settings = ns:GetSettings('vendorList')
+        if not settings.enabled then return end
+        local selectedChanged = self:RefreshSelectedRecipe()
+        local trackedChanged = shouldRefreshTracked and self:RefreshTrackedRecipes()
+        if not self:IsMerchantListAvailable() or not (selectedChanged or trackedChanged) then return end
+        if (settings.prioritizeSelectedReagents and selectedChanged)
+            or (settings.prioritizeTrackedReagents and trackedChanged) then
+            self:ApplyFilters(false, true)
+        else
+            self:RefreshItemHighlights(true)
+        end
+    end)
+end
 
 local function ApplyFontSize(fontString, size)
     if not fontString or not fontString.GetFont or not fontString.SetFont then return end
@@ -309,6 +538,91 @@ local function CancelBinding(button)
     if MerchantFrame.highPrice == button then MerchantFrame.highPrice = nil end
 end
 
+local function CaptureButtonRegionLayout(region)
+    if not region then return end
+    local layout = {
+        width = region.GetWidth and region:GetWidth() or nil,
+        height = region.GetHeight and region:GetHeight() or nil,
+        points = {},
+    }
+    local pointCount = region.GetNumPoints and region:GetNumPoints() or 0
+    for index = 1, pointCount do
+        local point, relativeTo, relativePoint, x, y = region:GetPoint(index)
+        if point then
+            layout.points[#layout.points + 1] = {
+                point = point, relativeTo = relativeTo, relativePoint = relativePoint,
+                x = x or 0, y = y or 0,
+            }
+        end
+    end
+    return layout
+end
+
+local function CaptureItemButtonNode(node, artwork, seen, root)
+    if not node or seen[node] then return end
+    seen[node] = true
+    if not root then artwork[node] = CaptureButtonRegionLayout(node) end
+    if node.GetRegions then
+        for _, region in ipairs({node:GetRegions()}) do
+            if region and not seen[region] then
+                seen[region] = true
+                artwork[region] = CaptureButtonRegionLayout(region)
+            end
+        end
+    end
+    if node.GetChildren then
+        for _, child in ipairs({node:GetChildren()}) do
+            CaptureItemButtonNode(child, artwork, seen, false)
+        end
+    end
+end
+
+local function CaptureItemButtonArtwork(row)
+    if row.itemButtonArtwork then return end
+    local button, artwork, seen = row.ItemButton, {}, {}
+    CaptureItemButtonNode(button, artwork, seen, true)
+    -- Keep named-region fallbacks for client templates that expose artwork as
+    -- fields but omit it from GetRegions/GetChildren enumeration.
+    for _, key in ipairs(ITEM_BUTTON_ART_REGIONS) do
+        local region = button[key]
+        if region and not seen[region] then
+            seen[region] = true
+            artwork[region] = CaptureButtonRegionLayout(region)
+        end
+    end
+    for _, getter in ipairs(ITEM_BUTTON_ART_TEXTURE_GETTERS) do
+        if button[getter] then
+            local region = button[getter](button)
+            if region and not seen[region] then
+                seen[region] = true
+                artwork[region] = CaptureButtonRegionLayout(region)
+            end
+        end
+    end
+    row.itemButtonArtwork = artwork
+end
+
+local function ApplyItemButtonRegionLayout(row, region, scale)
+    local layout = row.itemButtonArtwork and row.itemButtonArtwork[region]
+    if not layout then return end
+    if layout.width and layout.height and region.SetSize then
+        region:SetSize(layout.width * scale, layout.height * scale)
+    end
+    if #layout.points > 0 and region.ClearAllPoints and region.SetPoint then
+        region:ClearAllPoints()
+        for _, point in ipairs(layout.points) do
+            region:SetPoint(point.point, point.relativeTo, point.relativePoint,
+                point.x * scale, point.y * scale)
+        end
+    end
+end
+
+local function ScaleItemButtonArtwork(row, scale)
+    for region in pairs(row.itemButtonArtwork or {}) do
+        ApplyItemButtonRegionLayout(row, region, scale)
+    end
+end
+
 local function UpdateCosts(row, index, info, buyback, iconSize)
     local prefix = row:GetName()
     local money, alt = _G[prefix .. 'MoneyFrame'], _G[prefix .. 'AltCurrencyFrame']
@@ -375,8 +689,119 @@ function VendorList:GetRowStyle(entry, index)
     return index % 2 == 0 and 'alternate' or 'normal'
 end
 
+local ROW_STATUS_COLORS = {
+    unusable = {0.55, 0.025, 0.015, 0.24},
+    soldOut = {0.38, 0.38, 0.38, 0.2},
+    alternate = {0.15, 0.15, 0.15, 0.13},
+    normal = {1, 1, 1, 0.035},
+}
+
+local function ApplyRowStatusStyle(row, style)
+    local color = ROW_STATUS_COLORS[style] or ROW_STATUS_COLORS.normal
+    row.StatusBackground:SetColorTexture(color[1], color[2], color[3], color[4])
+    row.statusStyle = style
+end
+
+local function IsFavorite(itemID)
+    local favorites = zTweaksCharDB.vendorFavorites
+    return itemID ~= nil and favorites and favorites[itemID] == true
+end
+
+local function GetReagentPriority(itemID, tracked, selected)
+    if selected and selected[itemID] then return 1 end
+    if tracked and tracked[itemID] then return 2 end
+end
+
+local function ResolveItemHighlight(list, itemID)
+    local favorite = IsFavorite(itemID) == true
+    local settings = ns:GetSettings('vendorList')
+    local reagent = itemID and ((list.selectedRecipeReagents and list.selectedRecipeReagents[itemID])
+        or (list.trackedRecipeReagents and list.trackedRecipeReagents[itemID]))
+    if reagent then return settings.reagentHighlightColor, settings.reagentHighlightOpacity, favorite end
+    if favorite then return settings.favoriteHighlightColor, settings.favoriteHighlightOpacity, favorite end
+    return nil, nil, favorite
+end
+
+local function ShowFavoriteTooltip(favorite)
+    GameTooltip:SetText(favorite and 'Remove from favorites' or 'Add to favorites')
+    GameTooltip:Show()
+end
+
+local function UpdateItemHighlight(list, row)
+    local star = row.FavoriteStar
+    local itemID = row.favoriteItemID
+    local color, opacity, favorite = ResolveItemHighlight(list, itemID)
+    local hovered = row.boundEntry and not row.isReorderProxy
+        and row:IsVisible() and row:IsMouseOver()
+    if row.BuyAreaHighlight then row.BuyAreaHighlight:SetShown(not not hovered) end
+    local atlas = favorite and FAVORITE_STAR_ATLAS or UNFAVORITED_STAR_ATLAS
+    if star.Icon:GetAtlas() ~= atlas then star.Icon:SetAtlas(atlas, false) end
+    if color and (row.appliedTint ~= color or row.appliedTintOpacity ~= opacity) then
+        row.ItemTint:SetColorTexture(color[1], color[2], color[3], 1)
+    end
+    row.appliedTint, row.appliedTintOpacity = color, opacity
+    row.ItemTint:SetAlpha(opacity or 1)
+    row.ItemTint:SetShown(color ~= nil and opacity > 0)
+    star:SetShown(favorite or not not (itemID and hovered))
+    if star:IsShown() and GameTooltip:IsOwned(star) and GameTooltip:IsShown() then
+        ShowFavoriteTooltip(favorite)
+    end
+end
+
+local function BindItemTint(list, row, itemID)
+    if row.favoriteItemID ~= itemID and GameTooltip:IsOwned(row.FavoriteStar) then GameTooltip:Hide() end
+    row.favoriteItemID = itemID
+    UpdateItemHighlight(list, row)
+end
+
+local CaptureSnapshotVisible, CopyHighlight
+
+function VendorList:RefreshItemHighlights(animate)
+    local previousState = self.renderedState
+    self:CancelReorderTransition()
+    for _, row in ipairs(self.rows) do UpdateItemHighlight(self, row) end
+    local animationEnabled = REORDER_PRESETS[ns:GetSettings('vendorList').reorderAnimation or 'fast'] ~= nil
+    if not self.active or not animationEnabled then
+        self.renderedState, self.builtRenderedState, self.priorityByKey = nil, nil, nil
+        return
+    end
+    if self.CaptureRenderedState then
+        local state
+        if previousState then
+            state = {
+                keys = previousState.keys, positions = previousState.positions,
+                priorities = previousState.priorities, visuals = {},
+                first = previousState.first, visible = previousState.visible,
+                scroll = self.scroll and self.scroll:GetVerticalScroll() or previousState.scroll,
+                rowPitch = self.rowPitch, tab = MerchantFrame and MerchantFrame.selectedTab,
+            }
+            CaptureSnapshotVisible(self, state)
+        else
+            state = self:CaptureRenderedState()
+        end
+        self.renderedState = state
+        if animate and previousState then
+            local rowsByKey = {}
+            for _, row in ipairs(self.rows) do
+                if row.boundEntry and row:IsShown() then rowsByKey[row.boundEntry.key] = row end
+            end
+            self:StartReorderTransition({previousState = previousState}, state, rowsByKey)
+        end
+    end
+end
+
+function VendorList:ToggleFavorite(itemID)
+    local favorites = zTweaksCharDB.vendorFavorites or {}
+    zTweaksCharDB.vendorFavorites = favorites
+    if favorites[itemID] then favorites[itemID] = nil
+    else favorites[itemID] = true end
+    local favoritesOnly = ns:GetSettings('vendorList').favoritesOnly
+    self:ApplyFilters(false, not favoritesOnly, favoritesOnly)
+end
+
 function VendorList:BuildVisibleEntries()
     local settings = ns:GetSettings('vendorList')
+    local captureReorderState = REORDER_PRESETS[settings.reorderAnimation or 'fast'] ~= nil
     local buybackTab = MerchantFrame and MerchantFrame.selectedTab == 2
     local query = not buybackTab and self.searchBox and self.searchBox:GetText() or ''
     query = (query or ''):lower():match('^%s*(.-)%s*$')
@@ -387,39 +812,576 @@ function VendorList:BuildVisibleEntries()
         ns.VendorFilters:Prepare()
     end
     local visible = {}
+    local tracked = not buybackTab and settings.prioritizeTrackedReagents and self.trackedRecipeReagents
+    local selected = not buybackTab and settings.prioritizeSelectedReagents and self.selectedRecipeReagents
+    local prioritizeFavorites = not buybackTab and settings.prioritizeFavorites
+    local groups = (prioritizeFavorites or tracked or selected) and {{}, {}, {}, {}}
+    local priorityByKey = captureReorderState and {} or nil
+    local snapshot = captureReorderState and {
+        keys = {}, positions = {}, priorities = priorityByKey, visuals = {},
+    } or nil
+    local function AppendVisible(entry)
+        visible[#visible + 1] = entry
+        if snapshot then
+            local index = #visible
+            snapshot.keys[index] = entry.key
+            snapshot.positions[entry.key] = index
+        end
+    end
     for _, entry in ipairs(self.entries) do
         local exemptFromMerchantFilters = buybackTab or entry.buyback
         local match = exemptFromMerchantFilters or query == '' or entry.searchText:find(query, 1, true) ~= nil
         local filtered = not exemptFromMerchantFilters and ns.VendorFilters
             and ns.VendorFilters:ShouldHide(entry, settings)
-        if match and not filtered then
-            visible[#visible + 1] = entry
+        local favorite = not exemptFromMerchantFilters and (settings.favoritesOnly or prioritizeFavorites)
+            and IsFavorite(entry.itemID)
+        local priority = not exemptFromMerchantFilters and (GetReagentPriority(entry.itemID, tracked, selected)
+            or (prioritizeFavorites and favorite and 3))
+        local included = match and not filtered and (exemptFromMerchantFilters or not settings.favoritesOnly or favorite)
+        if included then
+            if priorityByKey then priorityByKey[entry.key] = priority or 4 end
+            if groups then
+                groups[priority or 4][#groups[priority or 4] + 1] = entry
+            else
+                AppendVisible(entry)
+            end
         end
     end
+    for _, group in ipairs(groups or {}) do
+        for _, entry in ipairs(group) do AppendVisible(entry) end
+    end
     self.visibleEntries = visible
+    self.priorityByKey = priorityByKey
     self.count = #visible
+    self.builtRenderedState = snapshot
     return self.count
 end
 
-function VendorList:ApplyFilters(resetScroll)
+CopyHighlight = function(color, opacity)
+    if not color or not opacity or opacity <= 0 then return end
+    return {color = {color[1], color[2], color[3]}, opacity = opacity}
+end
+
+local function SameHighlight(left, right)
+    if left == right then return true end
+    if not left or not right or left.opacity ~= right.opacity then return false end
+    return left.color[1] == right.color[1] and left.color[2] == right.color[2]
+        and left.color[3] == right.color[3]
+end
+
+CaptureSnapshotVisible = function(list, state)
+    state.visuals = {}
+    if not list.scroll then return end
+    local first = state.first or math.floor(list.scroll:GetVerticalScroll() / list.rowPitch) + 1
+    local visible = state.visible or math.ceil(list.scroll:GetHeight() / list.rowPitch) + 1
+    local finalIndex = math.min(#list.visibleEntries, first + visible - 1)
+    for index = first, finalIndex do
+        local entry = list.visibleEntries[index]
+        if entry then
+            local color, opacity, favorite = ResolveItemHighlight(list, entry.itemID)
+            state.visuals[entry.key] = {
+                key = entry.key, entry = entry, index = index,
+                priority = state.priorities[entry.key] or 4,
+                highlight = CopyHighlight(color, opacity), favorite = favorite == true,
+                statusStyle = list:GetRowStyle(entry, index),
+            }
+        end
+    end
+end
+
+function VendorList:CaptureRenderedState(first, visible)
+    if not self.scroll or not REORDER_PRESETS[ns:GetSettings('vendorList').reorderAnimation or 'fast'] then return end
+    first = first or math.floor(self.scroll:GetVerticalScroll() / self.rowPitch) + 1
+    visible = visible or math.ceil(self.scroll:GetHeight() / self.rowPitch) + 1
+    local state = self.builtRenderedState
+    if state then
+        self.builtRenderedState = nil
+    else
+        state = {keys = {}, positions = {}, priorities = {}, visuals = {}}
+        for index, entry in ipairs(self.visibleEntries) do
+            state.keys[index] = entry.key
+            state.positions[entry.key] = index
+            state.priorities[entry.key] = self.priorityByKey and self.priorityByKey[entry.key] or 4
+        end
+    end
+    state.first, state.visible = first, visible
+    state.scroll, state.rowPitch = self.scroll:GetVerticalScroll(), self.rowPitch
+    state.tab = MerchantFrame and MerchantFrame.selectedTab
+    CaptureSnapshotVisible(self, state)
+    return state
+end
+
+local function IsPositionVisible(state, index)
+    return index ~= nil and index >= state.first and index < state.first + state.visible
+end
+
+local function SetRowIndexPoint(list, row, index, extraY)
+    row:ClearAllPoints()
+    row:SetPoint('TOPLEFT', list.child, 'TOPLEFT', 0,
+        -((index or 1) - 1) * list.rowPitch + (extraY or 0))
+end
+
+local function CaptureViewportAnchor(list)
+    local scroll = list.scroll:GetVerticalScroll()
+    local pitch = list.rowPitch
+    local first = math.floor(scroll / pitch) + 1
+    local visible = math.ceil(list.scroll:GetHeight() / pitch) + 1
+    local keys = {}
+    for index = first, math.min(#list.visibleEntries, first + visible) do
+        local entry = list.visibleEntries[index]
+        if entry then keys[#keys + 1] = entry.key end
+    end
+    return {
+        scroll = scroll,
+        atTop = scroll <= 0.01,
+        fraction = scroll - (first - 1) * pitch,
+        keys = keys,
+    }
+end
+
+local function ResolveViewportScroll(anchor, entries, pitch, maxScroll)
+    if not anchor or anchor.atTop then return 0 end
+    local indexByKey = {}
+    for index, entry in ipairs(entries) do indexByKey[entry.key] = index end
+    local targetIndex
+    for _, key in ipairs(anchor.keys) do
+        targetIndex = indexByKey[key]
+        if targetIndex then break end
+    end
+    local value = targetIndex and ((targetIndex - 1) * pitch + anchor.fraction) or anchor.scroll
+    return math.max(0, math.min(maxScroll, value))
+end
+
+local function EnsureReorderAnimations(row)
+    if row.ztReorderGroup then return end
+    local group = row:CreateAnimationGroup()
+    local translation = group:CreateAnimation('Translation')
+    translation:SetSmoothing('OUT')
+    local alpha = group:CreateAnimation('Alpha')
+    alpha:SetSmoothing('IN')
+    row.ztReorderGroup, row.ztReorderTranslation, row.ztReorderAlpha = group, translation, alpha
+end
+
+local function EnsureTintAnimations(row)
+    if row.ztTintGroup then return end
+    row.ItemTintTransition = row:CreateTexture(nil, 'BACKGROUND', nil, 1)
+    row.ItemTintTransition:SetAllPoints(row)
+    row.ItemTintTransition:Hide()
+    local group = row:CreateAnimationGroup()
+    local oldAlpha = group:CreateAnimation('Alpha')
+    oldAlpha:SetTarget(row.ItemTintTransition)
+    oldAlpha:SetDuration(0.25)
+    oldAlpha:SetSmoothing('IN')
+    local newAlpha = group:CreateAnimation('Alpha')
+    newAlpha:SetTarget(row.ItemTint)
+    newAlpha:SetDuration(0.25)
+    newAlpha:SetSmoothing('IN')
+    row.ztTintGroup, row.ztTintOldAlpha, row.ztTintNewAlpha = group, oldAlpha, newAlpha
+end
+
+local function VisitRowTree(row, callback)
+    callback(row)
+    if not row.GetChildren then return end
+    local children = {row:GetChildren()}
+    for _, child in ipairs(children) do VisitRowTree(child, callback) end
+end
+
+local function LockRowInteractions(transition, row)
+    if row.reorderLocked then return end
+    row.reorderLocked = true
+    transition.lockedRows[#transition.lockedRows + 1] = row
+    VisitRowTree(row, function(node)
+        if not node.IsMouseEnabled or not node.EnableMouse then return end
+        local ok, enabled = pcall(node.IsMouseEnabled, node)
+        if not ok then return end
+        transition.mouseStates[#transition.mouseStates + 1] = {node, enabled}
+        pcall(node.EnableMouse, node, false)
+    end)
+end
+
+local function DisableRowTree(row)
+    VisitRowTree(row, function(node)
+        if node.EnableMouse then pcall(node.EnableMouse, node, false) end
+        if node.SetMouseClickEnabled then pcall(node.SetMouseClickEnabled, node, false) end
+    end)
+end
+
+local function ApplyCapturedVisual(row, visual)
+    ApplyRowStatusStyle(row, visual.statusStyle)
+    row.FavoriteStar.Icon:SetAtlas(visual.favorite and FAVORITE_STAR_ATLAS or UNFAVORITED_STAR_ATLAS, false)
+    row.FavoriteStar:SetShown(visual.favorite)
+    local highlight = visual.highlight
+    if highlight then
+        row.ItemTint:SetColorTexture(highlight.color[1], highlight.color[2], highlight.color[3], 1)
+        row.ItemTint:SetAlpha(highlight.opacity)
+        row.ItemTint:Show()
+        row.appliedTint, row.appliedTintOpacity = highlight.color, highlight.opacity
+    else
+        row.ItemTint:SetAlpha(1)
+        row.ItemTint:Hide()
+        row.appliedTint, row.appliedTintOpacity = nil, nil
+    end
+end
+
+function VendorList:GetReorderProxy()
+    self.reorderProxies = self.reorderProxies or {}
+    for _, proxy in ipairs(self.reorderProxies) do
+        if not proxy:IsShown() then
+            self:UpdateReorderProxyLayout(proxy)
+            return proxy
+        end
+    end
+    local proxy = self:CreateRow(#self.rows + #self.reorderProxies + 1, self.child, true)
+    self.reorderProxies[#self.reorderProxies + 1] = proxy
+    return proxy
+end
+
+function VendorList:CleanupReorderTransition(transition)
+    if self.transition ~= transition then return end
+    self.transition = nil
+    for _, group in ipairs(transition.groups) do
+        if group:IsPlaying() then group:Stop() end
+        group:SetScript('OnFinished', nil)
+    end
+    for _, row in ipairs(transition.animatedRows) do
+        row:SetAlpha(1)
+        row.ItemTint:SetAlpha(row.appliedTintOpacity or 1)
+        row.ItemTint:SetShown(row.appliedTint ~= nil and (row.appliedTintOpacity or 0) > 0)
+        if row.ItemTintTransition then
+            row.ItemTintTransition:SetAlpha(1)
+            row.ItemTintTransition:Hide()
+        end
+        row.reorderRole = nil
+    end
+    for _, row in ipairs(transition.lockedRows) do
+        row.reorderLocked = nil
+        SetRowIndexPoint(self, row, row.displayIndex)
+    end
+    for _, state in ipairs(transition.mouseStates) do
+        pcall(state[1].EnableMouse, state[1], state[2])
+    end
+    for _, proxy in ipairs(transition.proxies) do
+        CancelBinding(proxy.ItemButton)
+        BindItemTint(self, proxy, nil)
+        proxy:SetAlpha(1)
+        proxy.identity, proxy.displayIndex, proxy.boundEntry = nil, nil, nil
+        proxy:ClearAllPoints()
+        proxy:Hide()
+    end
+end
+
+function VendorList:CancelReorderTransition()
+    local transition = self.transition
+    if not transition then return end
+    self:CleanupReorderTransition(transition)
+end
+
+function VendorList:AddTransitionGroup(transition, row, group, onFinished)
+    transition.groups[#transition.groups + 1] = group
+    transition.pending = transition.pending + 1
+    group:SetScript('OnFinished', function()
+        if self.transition ~= transition or transition.completed[group] then return end
+        transition.completed[group] = true
+        if onFinished then onFinished(row) end
+        group:SetScript('OnFinished', nil)
+        transition.pending = transition.pending - 1
+        if transition.pending <= 0 then self:CleanupReorderTransition(transition) end
+    end)
+end
+
+local function ConfigureRowMotion(list, transition, row, role, duration, delay, offsetY, alphaFrom, alphaTo)
+    EnsureReorderAnimations(row)
+    local group, translation, alpha = row.ztReorderGroup, row.ztReorderTranslation, row.ztReorderAlpha
+    group:Stop()
+    translation:SetDuration(duration)
+    translation:SetStartDelay(delay or 0)
+    translation:SetOffset(0, offsetY or 0)
+    alpha:SetDuration(duration)
+    alpha:SetStartDelay(delay or 0)
+    alpha:SetFromAlpha(alphaFrom or 1)
+    alpha:SetToAlpha(alphaTo or 1)
+    if group.SetToFinalAlpha then group:SetToFinalAlpha(true) end
+    row.reorderRole = role
+    list:AddTransitionGroup(transition, row, group, function(completedRow)
+        completedRow:SetAlpha(alphaTo or 1)
+        if completedRow.isReorderProxy then
+            completedRow:Hide()
+        else
+            SetRowIndexPoint(list, completedRow, completedRow.displayIndex)
+        end
+    end)
+    transition.animatedRows[#transition.animatedRows + 1] = row
+end
+
+local function ConfigureHighlightTransition(list, transition, row, oldHighlight, newHighlight, duration)
+    EnsureTintAnimations(row)
+    local oldTexture, newTexture = row.ItemTintTransition, row.ItemTint
+    local oldAlpha, newAlpha = row.ztTintOldAlpha, row.ztTintNewAlpha
+    local changedColor = oldHighlight and newHighlight and (
+        oldHighlight.color[1] ~= newHighlight.color[1] or oldHighlight.color[2] ~= newHighlight.color[2]
+        or oldHighlight.color[3] ~= newHighlight.color[3])
+    local group = row.ztTintGroup
+    group:Stop()
+    oldAlpha:SetDuration(duration); newAlpha:SetDuration(duration)
+    oldAlpha:SetStartDelay(0); newAlpha:SetStartDelay(0)
+    if changedColor then
+        oldTexture:SetColorTexture(oldHighlight.color[1], oldHighlight.color[2], oldHighlight.color[3], 1)
+        oldTexture:SetAlpha(oldHighlight.opacity)
+        oldTexture:Show()
+        newTexture:SetAlpha(0)
+        newAlpha:SetFromAlpha(0); newAlpha:SetToAlpha(newHighlight.opacity)
+        oldAlpha:SetFromAlpha(oldHighlight.opacity); oldAlpha:SetToAlpha(0)
+    elseif oldHighlight and newHighlight then
+        oldTexture:Hide()
+        newTexture:SetAlpha(oldHighlight.opacity)
+        newAlpha:SetFromAlpha(oldHighlight.opacity); newAlpha:SetToAlpha(newHighlight.opacity)
+        oldAlpha:SetFromAlpha(0); oldAlpha:SetToAlpha(0)
+    elseif newHighlight then
+        oldTexture:Hide()
+        newTexture:SetAlpha(0)
+        newAlpha:SetFromAlpha(0); newAlpha:SetToAlpha(newHighlight.opacity)
+        oldAlpha:SetFromAlpha(0); oldAlpha:SetToAlpha(0)
+    elseif oldHighlight then
+        oldTexture:Hide()
+        newTexture:SetColorTexture(oldHighlight.color[1], oldHighlight.color[2], oldHighlight.color[3], 1)
+        newTexture:SetAlpha(oldHighlight.opacity)
+        newTexture:Show()
+        newAlpha:SetFromAlpha(oldHighlight.opacity); newAlpha:SetToAlpha(0)
+        oldAlpha:SetFromAlpha(0); oldAlpha:SetToAlpha(0)
+    else
+        return false
+    end
+    newAlpha:SetDuration(duration); oldAlpha:SetDuration(duration)
+    if group.SetToFinalAlpha then group:SetToFinalAlpha(true) end
+    list:AddTransitionGroup(transition, row, group, function(completedRow)
+        completedRow.ItemTintTransition:SetAlpha(0)
+        completedRow.ItemTintTransition:Hide()
+        completedRow.ItemTint:SetAlpha(completedRow.appliedTintOpacity or 1)
+        completedRow.ItemTint:SetShown(completedRow.appliedTint ~= nil
+            and (completedRow.appliedTintOpacity or 0) > 0)
+    end)
+    transition.animatedRows[#transition.animatedRows + 1] = row
+    return true
+end
+
+function VendorList:StartReorderTransition(request, newState, rowsByKey)
+    local presetName = ns:GetSettings('vendorList').reorderAnimation
+    local preset = REORDER_PRESETS[presetName]
+    local oldState = request and request.previousState
+    local filterChange = request and request.kind == 'filter'
+    if not preset or not oldState or not newState or oldState.tab ~= 1 or newState.tab ~= 1
+        or oldState.rowPitch ~= newState.rowPitch or oldState.visible ~= newState.visible then return end
+    if not filterChange and (oldState.first ~= newState.first or oldState.scroll ~= newState.scroll
+        or #oldState.keys ~= #newState.keys) then return end
+
+    local duration, slideDistance = preset.duration, self.rowHeight * preset.distance
+    local arrivalDelay = duration * REORDER_DEPARTURE_FRACTION * (1 - preset.overlap)
+    local arrivalDuration = duration - arrivalDelay
+    local departureDuration = duration * REORDER_DEPARTURE_FRACTION
+    local filterPreset = preset.filter
+    local displacedDuration = filterChange and filterPreset.displacedDuration
+        or duration * REORDER_DISPLACED_FRACTION
+    local filterDistance = filterChange and self.rowHeight * filterPreset.distance or 0
+    local transition = {
+        groups = {}, proxies = {}, animatedRows = {}, lockedRows = {},
+        mouseStates = {}, completed = {}, pending = 0,
+    }
+    local visualPlans = {}
+    local candidates = {}
+    local function AddVisibleCandidates(state)
+        local finalIndex = math.min(#state.keys, state.first + state.visible - 1)
+        for index = state.first, finalIndex do
+            local key = state.keys[index]
+            if key then candidates[key] = true end
+        end
+    end
+    AddVisibleCandidates(oldState)
+    AddVisibleCandidates(newState)
+    for key in pairs(candidates) do
+        local oldIndex, newIndex = oldState.positions[key], newState.positions[key]
+        local oldVisible = IsPositionVisible(oldState, oldIndex)
+        local newVisible = IsPositionVisible(newState, newIndex)
+        local oldItem, newItem = oldState.visuals[key], newState.visuals[key]
+        if not oldIndex and newIndex then
+            if not filterChange then return end
+            if newVisible and newItem then
+                visualPlans[#visualPlans + 1] = {
+                    kind = 'filterArrival', new = newItem, newIndex = newIndex,
+                }
+            end
+        elseif oldIndex and not newIndex then
+            if not filterChange then return end
+            if oldVisible and oldItem then
+                visualPlans[#visualPlans + 1] = {
+                    kind = 'filterDeparture', old = oldItem, oldIndex = oldIndex,
+                }
+            end
+        elseif oldIndex and newIndex then
+            local offsetY = (oldIndex - newIndex) * self.rowPitch
+                + newState.scroll - oldState.scroll
+            local movementDistance = math.abs(offsetY)
+            if movementDistance > 0.01 and (oldVisible or newVisible) then
+                visualPlans[#visualPlans + 1] = {
+                    kind = movementDistance >= self.rowPitch * SHORTCUT_THRESHOLD_ROWS and 'shortcut'
+                        or 'displaced',
+                    old = oldVisible and oldItem, new = newVisible and newItem,
+                    oldIndex = oldIndex, newIndex = newIndex,
+                    offsetY = offsetY,
+                }
+            end
+            if oldIndex == newIndex and oldVisible and newVisible and oldItem and newItem
+                and not SameHighlight(oldItem.highlight, newItem.highlight) then
+                visualPlans[#visualPlans + 1] = {
+                    kind = 'highlight', old = oldItem, new = newItem,
+                    oldIndex = oldIndex, newIndex = newIndex,
+                }
+            end
+        end
+        if filterChange and oldIndex and newIndex and oldVisible and newVisible and oldItem and newItem
+            and oldIndex ~= newIndex and SameHighlight(oldItem.highlight, newItem.highlight) == false then
+            visualPlans[#visualPlans + 1] = {
+                kind = 'highlight', old = oldItem, new = newItem,
+                oldIndex = oldIndex, newIndex = newIndex,
+            }
+        end
+    end
+    if #visualPlans == 0 then return end
+    self.transition = transition
+
+    for _, plan in ipairs(visualPlans) do
+        local oldVisible = IsPositionVisible(oldState, plan.oldIndex)
+        local newVisible = IsPositionVisible(newState, plan.newIndex)
+        if plan.kind == 'filterDeparture' then
+            local proxy = self:GetReorderProxy()
+            self:RenderEntry(proxy, plan.old.entry, plan.oldIndex)
+            ApplyCapturedVisual(proxy, plan.old)
+            SetRowIndexPoint(self, proxy, plan.oldIndex, oldState.scroll - newState.scroll)
+            proxy.displayIndex = plan.oldIndex
+            proxy:SetAlpha(1); proxy:Show()
+            transition.proxies[#transition.proxies + 1] = proxy
+            ConfigureRowMotion(self, transition, proxy, 'filterDeparture',
+                filterPreset.membershipDuration, 0, filterDistance, 1, 0)
+        elseif plan.kind == 'filterArrival' then
+            local row = rowsByKey[plan.new.key]
+            if row then
+                SetRowIndexPoint(self, row, plan.newIndex, -filterDistance)
+                row:SetAlpha(0)
+                LockRowInteractions(transition, row)
+                ConfigureRowMotion(self, transition, row, 'filterArrival',
+                    filterPreset.membershipDuration, 0, filterDistance, 0, 1)
+            end
+        elseif plan.kind == 'shortcut' then
+            if oldVisible then
+                local proxy = self:GetReorderProxy()
+                self:RenderEntry(proxy, plan.old.entry, plan.oldIndex)
+                ApplyCapturedVisual(proxy, plan.old)
+                SetRowIndexPoint(self, proxy, plan.oldIndex,
+                    filterChange and oldState.scroll - newState.scroll or 0)
+                proxy.displayIndex = plan.oldIndex
+                proxy:SetAlpha(1); proxy:Show()
+                transition.proxies[#transition.proxies + 1] = proxy
+                local direction = plan.offsetY > 0 and 1 or -1
+                ConfigureRowMotion(self, transition, proxy, 'departure', departureDuration, 0,
+                    direction * slideDistance, 1, 0)
+            end
+            if newVisible then
+                local row = rowsByKey[plan.new.key]
+                if row then
+                    local direction = plan.offsetY > 0 and 1 or -1
+                    local offset = direction * slideDistance
+                    SetRowIndexPoint(self, row, plan.newIndex, -offset)
+                    row:SetAlpha(0)
+                    LockRowInteractions(transition, row)
+                    ConfigureRowMotion(self, transition, row, 'arrival', arrivalDuration,
+                        arrivalDelay, offset, 0, 1)
+                end
+            end
+        elseif plan.kind == 'displaced' then
+            if newVisible then
+                local row = rowsByKey[plan.new.key]
+                if row then
+                    LockRowInteractions(transition, row)
+                    local offset = plan.offsetY
+                    local startIndex, startOffset
+                    if oldVisible then
+                        startIndex = plan.oldIndex
+                        startOffset = filterChange and oldState.scroll - newState.scroll or 0
+                    else
+                        startIndex, startOffset = plan.newIndex, -offset
+                    end
+                    SetRowIndexPoint(self, row, startIndex, startOffset)
+                    ConfigureRowMotion(self, transition, row, 'displaced', displacedDuration, 0,
+                        offset, 1, 1)
+                end
+            elseif oldVisible then
+                local proxy = self:GetReorderProxy()
+                self:RenderEntry(proxy, plan.old.entry, plan.oldIndex)
+                ApplyCapturedVisual(proxy, plan.old)
+                local offset = plan.offsetY
+                SetRowIndexPoint(self, proxy, plan.oldIndex,
+                    filterChange and oldState.scroll - newState.scroll or 0)
+                proxy.displayIndex = plan.oldIndex
+                proxy:SetAlpha(1); proxy:Show()
+                transition.proxies[#transition.proxies + 1] = proxy
+                ConfigureRowMotion(self, transition, proxy, 'displaced', displacedDuration, 0,
+                    offset, 1, 1)
+            end
+        elseif newVisible then
+            local row = rowsByKey[plan.new.key]
+            if row then ConfigureHighlightTransition(self, transition, row,
+                plan.old.highlight, plan.new.highlight, duration) end
+        end
+    end
+
+    if transition.pending == 0 then
+        self.transition = nil
+        return
+    end
+    for _, group in ipairs(transition.groups) do group:Play() end
+end
+
+function VendorList:ApplyFilters(resetScroll, priorityChange, filterChange, classScanFilterChange)
     if not self.scroll then return end
+    local settings = ns:GetSettings('vendorList')
+    local animationEnabled = REORDER_PRESETS[settings.reorderAnimation or 'fast'] ~= nil
+    local oldScroll = self.scroll:GetVerticalScroll()
+    local viewportAnchor = filterChange and CaptureViewportAnchor(self) or nil
+    local previousState = animationEnabled and (filterChange and self:CaptureRenderedState()
+        or self.renderedState) or nil
+    self:CancelReorderTransition()
+    if classScanFilterChange and ns.VendorFilters then
+        ns.VendorFilters:MarkClassScansForFilterTransition()
+    end
     self:BuildVisibleEntries()
     self.revision = (self.revision or 0) + 1
     self.child:SetWidth(self.scroll:GetWidth())
     self.child:SetHeight(math.max(1, self.count * self.rowPitch))
     self.scroll:UpdateScrollChildRect()
-    local value = resetScroll and 0 or math.min(self.scroll:GetVerticalScroll(), math.max(0, self.count * self.rowPitch - self.scroll:GetHeight()))
-    self.scroll:SetVerticalScroll(value)
+    local maxScroll = math.max(0, self.count * self.rowPitch - self.scroll:GetHeight())
+    local value = resetScroll and 0 or filterChange
+        and ResolveViewportScroll(viewportAnchor, self.visibleEntries, self.rowPitch, maxScroll)
+        or math.min(oldScroll, maxScroll)
     local bar = self.scroll.ScrollBar or _G[self.scroll:GetName() .. 'ScrollBar']
+    local wasInternalScrollUpdate = self.internalScrollUpdate
+    self.internalScrollUpdate = true
+    self.scroll:SetVerticalScroll(value)
     if bar then
         bar:SetValue(value)
         if bar.zTweaksUpdateEndStates then bar.zTweaksUpdateEndStates(value) end
     end
     if bar and bar.zTweaksUpdateThumb then bar.zTweaksUpdateThumb() end
-    self:Render()
+    self.internalScrollUpdate = wasInternalScrollUpdate
+    if classScanFilterChange and ns.VendorFilters and not ns.VendorFilters.queueScheduled then
+        ns.VendorFilters:ClearClassScanFilterTransition()
+    end
+    local request = animationEnabled and previousState and (filterChange
+        and {previousState = previousState, kind = 'filter'}
+        or priorityChange and {previousState = previousState}) or nil
+    self:Render(request)
 end
 
 function VendorList:SetRowHeight(height)
+    self:CancelReorderTransition()
     height = tonumber(height) or 24
     height = math.floor(height / 2 + 0.5) * 2
     height = math.max(20, math.min(40, height))
@@ -428,20 +1390,33 @@ function VendorList:SetRowHeight(height)
     self.iconSize = math.max(17, math.min(34, math.floor(20 + (height - 24) * 12 / 14 + 0.5)))
     if self.scroll then
         for _, row in ipairs(self.rows) do self:StyleRow(row) end
+        for _, row in ipairs(self.reorderProxies or {}) do self:UpdateReorderProxyLayout(row) end
         self:ApplyFilters(false)
     end
 end
 
 function VendorList:StyleRow(row)
     local button = row.ItemButton
-    local nativeIconSize = button:GetWidth()
+    local nativeIconSize = row.nativeItemButtonWidth
     if not nativeIconSize or nativeIconSize <= 0 then
-        nativeIconSize = 37
-        button:SetSize(nativeIconSize, nativeIconSize)
+        nativeIconSize = button:GetWidth()
+        if not nativeIconSize or nativeIconSize <= 0 then
+            nativeIconSize = 37
+            button:SetSize(nativeIconSize, nativeIconSize)
+        end
+        row.nativeItemButtonWidth = nativeIconSize
+        CaptureItemButtonArtwork(row)
     end
     local scale = self.iconSize / nativeIconSize
     row:SetHeight(self.rowHeight)
-    button:SetScale(scale)
+    button:SetScale(1)
+    button:SetSize(self.iconSize, self.iconSize)
+    ScaleItemButtonArtwork(row, scale)
+    -- Keep the badge inside the row so the scroll frame and adjacent rows leave it visible.
+    row.FavoriteStar:ClearAllPoints()
+    row.FavoriteStar:SetPoint('CENTER', button, 'TOPLEFT',
+        math.max(0, FAVORITE_STAR_WIDTH / 2 - ITEM_ICON_LEFT_INSET),
+        -math.max(0, FAVORITE_STAR_HEIGHT / 2 - (self.rowHeight - self.iconSize) / 2))
     row.SlotTexture:ClearAllPoints()
     row.SlotTexture:SetPoint('CENTER', button, 'CENTER')
     row.SlotTexture:SetSize(64 * scale, 64 * scale)
@@ -450,7 +1425,7 @@ function VendorList:StyleRow(row)
     row.Name:SetWordWrap(false)
     row.Name:SetJustifyH('LEFT')
     local highlight = row.BuyAreaHighlight
-    if highlight then highlight:SetAllPoints() end
+    if highlight then highlight:SetAllPoints(row.StatusBackground) end
     if row.Quantity then
         row.Quantity:SetSize(QUANTITY_BUTTON_WIDTH, math.min(22, self.rowHeight - 2))
         row.Quantity:ClearAllPoints()
@@ -470,93 +1445,258 @@ function VendorList:StyleRow(row)
     end
 end
 
-function VendorList:CreateRow(slot)
-    local row = CreateFrame('Frame', 'zTweaksVendorRow' .. slot, self.child, 'MerchantItemTemplate')
+function VendorList:UpdateReorderProxyLayout(row)
+    local width = self.scroll:GetWidth()
+    if row.proxyLayoutWidth == width and row.proxyLayoutHeight == self.rowHeight
+        and row.proxyLayoutIconSize == self.iconSize then return false end
+    row:SetWidth(width)
+    self:StyleRow(row)
+    row.proxyLayoutWidth, row.proxyLayoutHeight, row.proxyLayoutIconSize = width, self.rowHeight, self.iconSize
+    return true
+end
+
+function VendorList:CreateRow(slot, parent, isProxy)
+    local name
+    if isProxy then
+        self.nextProxyID = (self.nextProxyID or 0) + 1
+        name = 'zTweaksVendorReorderProxy' .. self.nextProxyID
+        parent = parent or self.child
+    else
+        name = 'zTweaksVendorRow' .. slot
+        parent = parent or self.child
+    end
+    local row = CreateFrame('Frame', name, parent, 'MerchantItemTemplate')
+    row.isReorderProxy = isProxy == true
     row:SetSize(self.scroll:GetWidth(), self.rowHeight)
     local button = row.ItemButton
     button:ClearAllPoints()
-    button:SetPoint('LEFT', row, 'LEFT', 2, 0)
+    button:SetPoint('LEFT', row, 'LEFT', ITEM_ICON_LEFT_INSET, 0)
     _G[row:GetName() .. 'NameFrame']:Hide()
     row.Name:ClearAllPoints()
 
     row.StatusBackground = row:CreateTexture(nil, 'BACKGROUND', nil, -1)
     row.StatusBackground:SetAllPoints(row)
     row.StatusBackground:SetColorTexture(1, 1, 1, 0.035)
+    row.ItemTint = row:CreateTexture(nil, 'BACKGROUND')
+    row.ItemTint:SetAllPoints(row)
+    row.ItemTint:Hide()
+    local highlight = row:CreateTexture(nil, 'BACKGROUND', nil, 2)
+    highlight:SetAllPoints(row.StatusBackground)
+    highlight:SetColorTexture(1, 1, 1, 0.08)
+    highlight:Hide()
+    row.BuyAreaHighlight = highlight
     local area = CreateFrame('Button', nil, row)
     area:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
     area:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -22, 0)
-    area:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
-    area:RegisterForDrag('LeftButton')
-    area:SetScript('OnClick', function(_, mouse)
-        if not button.hasItem then return end
-        if IsModifiedClick() then MerchantItemButton_OnModifiedClick(button, mouse)
-        else MerchantItemButton_OnClick(button, mouse) end
-    end)
-    area:SetScript('OnDragStart', function() if button.hasItem then MerchantItemButton_OnClick(button, 'LeftButton') end end)
-    area:SetScript('OnEnter', function() if button.hasItem then MerchantItemButton_OnEnter(button) end end)
-    area:SetScript('OnLeave', function()
-        GameTooltip:Hide(); ResetCursor(); MerchantFrame.itemHover = nil
-    end)
-    local highlight = area:CreateTexture(nil, 'HIGHLIGHT')
-    highlight:SetAllPoints()
-    highlight:SetColorTexture(1, 1, 1, 0.08)
-    local separator = row:CreateTexture(nil, 'BACKGROUND')
+    if not isProxy then
+        area:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
+        area:RegisterForDrag('LeftButton')
+        area:SetScript('OnMouseDown', function(_, mouseButton)
+            if mouseButton == 'LeftButton' or mouseButton == 'RightButton' then row.mouseDownIdentity = row.identity end
+        end)
+        area:SetScript('OnClick', function(_, mouse)
+            local downIdentity = row.mouseDownIdentity
+            row.mouseDownIdentity = nil
+            if (downIdentity and downIdentity ~= row.identity) or row.reorderLocked or not button.hasItem then return end
+            if IsModifiedClick() then MerchantItemButton_OnModifiedClick(button, mouse)
+            else MerchantItemButton_OnClick(button, mouse) end
+        end)
+        area:SetScript('OnDragStart', function()
+            local downIdentity = row.mouseDownIdentity
+            row.mouseDownIdentity = nil
+            if (downIdentity and downIdentity ~= row.identity) or row.reorderLocked or not button.hasItem then return end
+            MerchantItemButton_OnClick(button, 'LeftButton')
+        end)
+        area:SetScript('OnEnter', function() if button.hasItem then MerchantItemButton_OnEnter(button) end end)
+        area:SetScript('OnLeave', function()
+            GameTooltip:Hide(); ResetCursor(); MerchantFrame.itemHover = nil
+        end)
+    end
+    local separator = row:CreateTexture(nil, 'BACKGROUND', nil, 3)
     separator:SetHeight(1)
     separator:SetColorTexture(1, 1, 1, 0.08)
     local quantity = CreateFrame('Button', nil, row)
     quantity:SetSize(QUANTITY_BUTTON_WIDTH, math.min(22, self.rowHeight - 2))
     quantity:SetPoint('RIGHT', row, 'RIGHT', 0, 0)
-    quantity:RegisterForClicks('LeftButtonUp')
+    if not isProxy then
+        quantity:RegisterForClicks('LeftButtonUp')
+        quantity:SetScript('OnMouseDown', function() row.mouseDownIdentity = row.identity end)
+    end
     quantity:SetNormalTexture('Interface\\PaperDollInfoFrame\\UI-GearManager-FlyoutButton')
     quantity:SetHighlightTexture('Interface\\PaperDollInfoFrame\\UI-GearManager-FlyoutButton')
     quantity:GetNormalTexture():SetTexCoord(0.15625, 0.5, 0.84375, 0.5, 0.15625, 0, 0.84375, 0)
     quantity:GetHighlightTexture():SetTexCoord(0.15625, 1, 0.84375, 1, 0.15625, 0.5, 0.84375, 0.5)
-    quantity:SetScript('OnClick', function(button)
-        local itemButton = button.itemButton
-        if not itemButton or not itemButton.hasItem or MerchantFrame.selectedTab ~= 1 then return end
-        local itemIndex = itemButton:GetID()
-        local info = C_MerchantFrame.GetItemInfo(itemIndex)
-        local maxStack = GetMerchantItemMaxStack(itemIndex)
-        if not info or not maxStack or maxStack <= 1 then return end
+    if not isProxy then
+        quantity:SetScript('OnClick', function(button)
+            local downIdentity = row.mouseDownIdentity
+            row.mouseDownIdentity = nil
+            if (downIdentity and downIdentity ~= row.identity) or row.reorderLocked then return end
+            local itemButton = button.itemButton
+            if not itemButton or not itemButton.hasItem or MerchantFrame.selectedTab ~= 1 then return end
+            local itemIndex = itemButton:GetID()
+            local info = C_MerchantFrame.GetItemInfo(itemIndex)
+            local maxStack = GetMerchantItemMaxStack(itemIndex)
+            if not info or not maxStack or maxStack <= 1 then return end
 
-        local stackCount = info.stackCount or 1
-        local canAfford
-        if info.price and info.price > 0 then canAfford = math.floor(GetMoney() / (info.price / stackCount))
-        else canAfford = maxStack end
-        if info.hasExtendedCost then
-            for costSlot = 1, math.min(GetMerchantItemCostInfo(itemIndex), MAX_ITEM_COST) do
-                local _, amount, link, currencyName = GetMerchantItemCostItem(itemIndex, costSlot)
-                if link and not currencyName then
-                    local owned = C_Item.GetItemCount(link, false, false, true)
-                    canAfford = math.min(canAfford, math.floor(owned / (amount / stackCount)))
+            local stackCount = info.stackCount or 1
+            local canAfford
+            if info.price and info.price > 0 then canAfford = math.floor(GetMoney() / (info.price / stackCount))
+            else canAfford = maxStack end
+            if info.hasExtendedCost then
+                for costSlot = 1, math.min(GetMerchantItemCostInfo(itemIndex), MAX_ITEM_COST) do
+                    local _, amount, link, currencyName = GetMerchantItemCostItem(itemIndex, costSlot)
+                    if link and not currencyName then
+                        local owned = C_Item.GetItemCount(link, false, false, true)
+                        canAfford = math.min(canAfford, math.floor(owned / (amount / stackCount)))
+                    end
                 end
             end
-        end
-        local maximum = math.min(maxStack, canAfford)
-        if maximum <= 1 then return end
+            local maximum = math.min(maxStack, canAfford)
+            if maximum <= 1 then return end
 
-        if StackSplitFrame and StackSplitFrame.OpenStackSplitFrame then
-            StackSplitFrame:OpenStackSplitFrame(maximum, button, 'BOTTOMLEFT', 'TOPLEFT', stackCount)
-        elseif OpenStackSplitFrame then
-            OpenStackSplitFrame(maximum, button, 'BOTTOMLEFT', 'TOPLEFT')
+            if StackSplitFrame and StackSplitFrame.OpenStackSplitFrame then
+                StackSplitFrame:OpenStackSplitFrame(maximum, button, 'BOTTOMLEFT', 'TOPLEFT', stackCount)
+            elseif OpenStackSplitFrame then
+                OpenStackSplitFrame(maximum, button, 'BOTTOMLEFT', 'TOPLEFT')
+            end
+        end)
+        quantity:SetScript('OnEnter', function(button)
+            if not button:IsEnabled() then return end
+            GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
+            GameTooltip:SetText('Choose quantity')
+            GameTooltip:Show()
+        end)
+        quantity:SetScript('OnLeave', GameTooltip_Hide)
+        quantity.SplitStack = function(_, split)
+            if row.ItemButton and row.ItemButton.SplitStack then row.ItemButton.SplitStack(row.ItemButton, split) end
         end
-    end)
-    quantity:SetScript('OnEnter', function(button)
-        if not button:IsEnabled() then return end
-        GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
-        GameTooltip:SetText('Choose quantity')
-        GameTooltip:Show()
-    end)
-    quantity:SetScript('OnLeave', GameTooltip_Hide)
-    quantity:Hide()
-    quantity.SplitStack = function(_, split)
-        if row.ItemButton and row.ItemButton.SplitStack then row.ItemButton.SplitStack(row.ItemButton, split) end
     end
+    quantity:Hide()
     area:SetPoint('BOTTOMRIGHT', quantity, 'BOTTOMLEFT', -2, 0)
-    row.Quantity, row.BuyArea, row.BuyAreaHighlight, row.Separator = quantity, area, highlight, separator
-    self.rows[slot] = row
+    row.Quantity, row.BuyArea, row.Separator = quantity, area, separator
+
+    local star = CreateFrame('Button', nil, row)
+    row.FavoriteStar = star
+    star:SetSize(FAVORITE_STAR_WIDTH, FAVORITE_STAR_HEIGHT)
+    if not isProxy then
+        star:SetHitRectInsets(FAVORITE_STAR_HIT_INSET, FAVORITE_STAR_HIT_INSET,
+            FAVORITE_STAR_HIT_INSET, FAVORITE_STAR_HIT_INSET)
+    end
+    star:SetFrameLevel(button:GetFrameLevel() + 1)
+    if not isProxy then
+        star:RegisterForClicks('LeftButtonUp')
+        star:SetScript('OnMouseDown', function() row.mouseDownIdentity = row.identity end)
+    end
+    star.Icon = star:CreateTexture(nil, 'ARTWORK')
+    star.Icon:SetAllPoints()
+    star.Icon:SetAtlas(UNFAVORITED_STAR_ATLAS, false)
+    star:Hide()
+    if not isProxy then
+        star:SetScript('OnClick', function(_, mouseButton)
+            local downIdentity = row.mouseDownIdentity
+            row.mouseDownIdentity = nil
+            if not (downIdentity and downIdentity ~= row.identity) and not row.reorderLocked
+                and mouseButton == 'LeftButton' and self.active and MerchantFrame.selectedTab ~= 2 and row.favoriteItemID then
+                self:ToggleFavorite(row.favoriteItemID)
+            end
+        end)
+        star:SetScript('OnEnter', function(button)
+            if row.favoriteItemID then
+                GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
+                ShowFavoriteTooltip(IsFavorite(row.favoriteItemID))
+            end
+        end)
+        star:SetScript('OnLeave', function(button)
+            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+            UpdateItemHighlight(self, row)
+        end)
+        row:EnableMouse(true)
+        if row.SetMouseClickEnabled then row:SetMouseClickEnabled(false) end
+        local function RefreshFavoriteHover()
+            UpdateItemHighlight(self, row)
+        end
+        local function HookFavoriteHover(target)
+            if not target then return end
+            target:HookScript('OnEnter', RefreshFavoriteHover)
+            target:HookScript('OnLeave', RefreshFavoriteHover)
+        end
+        for _, target in ipairs({row, button, area, quantity, star}) do HookFavoriteHover(target) end
+        for slot = 1, MAX_ITEM_COST do
+            HookFavoriteHover(_G[row:GetName() .. 'AltCurrencyFrameItem' .. slot])
+        end
+        local nativeItemClick = button:GetScript('OnClick')
+        local nativeItemMouseDown = button:GetScript('OnMouseDown')
+        -- Preserve the template's native item-link and purchase behavior while
+        -- refusing a mouse-up that belongs to a different pooled merchant entry.
+        button:SetScript('OnMouseDown', function(target, mouseButton, ...)
+            if mouseButton == 'LeftButton' or mouseButton == 'RightButton' then row.mouseDownIdentity = row.identity end
+            if nativeItemMouseDown then nativeItemMouseDown(target, mouseButton, ...) end
+        end)
+        button:SetScript('OnClick', function(target, ...)
+            local downIdentity = row.mouseDownIdentity
+            row.mouseDownIdentity = nil
+            if (downIdentity and downIdentity ~= row.identity) or row.reorderLocked then return end
+            if nativeItemClick then nativeItemClick(target, ...) end
+        end)
+    end
+    if not isProxy then self.rows[slot] = row end
     self:StyleRow(row)
+    if isProxy then
+        row.proxyLayoutWidth, row.proxyLayoutHeight, row.proxyLayoutIconSize =
+            row:GetWidth(), self.rowHeight, self.iconSize
+        DisableRowTree(row)
+        row.proxyInteractionsDisabled = true
+    end
     return row
+end
+
+function VendorList:RenderEntry(row, entry, displayIndex)
+    local button = row.ItemButton
+    if row.identity ~= entry.key then
+        CancelBinding(button)
+        row.identity = entry.key
+    end
+    row.displayIndex, row.boundEntry = displayIndex, entry
+    local info, sourceIndex = entry.info, entry.index
+    button:SetID(sourceIndex)
+    button.name, button.texture, button.link = info.name, info.texture, entry.link
+    button.hasItem = true
+    button.extendedCost = not entry.buyback and info.hasExtendedCost or nil
+    button.price = (not button.extendedCost or (info.price or 0) > 0) and (info.price or 0) or nil
+    button.showNonrefundablePrompt = not entry.buyback and C_MerchantFrame.IsMerchantItemRefundable
+        and not C_MerchantFrame.IsMerchantItemRefundable(sourceIndex) or false
+    row.Quantity.itemButton = button
+    local maxStack = not entry.buyback and GetMerchantItemMaxStack(sourceIndex) or 0
+    row.Quantity:SetShown(maxStack and maxStack > 1 or false)
+    row.Quantity:SetEnabled(maxStack and maxStack > 1 or false)
+    row.BuyArea:ClearAllPoints()
+    row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
+    row.BuyArea:SetPoint('BOTTOMRIGHT', row.Quantity:IsShown() and row.Quantity or row,
+        row.Quantity:IsShown() and 'BOTTOMLEFT' or 'BOTTOMRIGHT', row.Quantity:IsShown() and -2 or -4, 0)
+    local stock = info.numAvailable
+    local stockText = not entry.buyback and stock and stock >= 0 and ('[' .. stock .. '] ') or ''
+    local stackText = (info.stackCount or 1) > 1 and (' x' .. info.stackCount) or ''
+    row.Name:SetText(stockText .. info.name .. stackText)
+    SetItemButtonTexture(button, info.texture)
+    SetItemButtonCount(button, info.stackCount)
+    SetItemButtonStock(button, entry.buyback and -1 or stock)
+    if button.Count then button.Count:Hide() end
+    if button.Stock then button.Stock:Hide() end
+    MerchantFrameItem_UpdateQuality(row, entry.link, info.isBound)
+    ApplyItemButtonRegionLayout(row, button.IconBorder, self.iconSize / row.nativeItemButtonWidth)
+    if button.IconQuestTexture then
+        if TEXTURE_ITEM_QUEST_BANG then button.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG) end
+        button.IconQuestTexture:SetShown(not not info.isQuestStartItem)
+    end
+    ApplyRowStatusStyle(row, self:GetRowStyle(entry, displayIndex))
+    local r, g, b = 1, 1, 1
+    if info.isUsable == false or info.isPurchasable == false then g, b = 0, 0 end
+    if not entry.buyback and stock == 0 then r, g, b = r * 0.5, g * 0.5, b * 0.5 end
+    local icon = button.Icon or _G[button:GetName() .. 'IconTexture']
+    if icon then icon:SetVertexColor(r, g, b) end
+    UpdateCosts(row, sourceIndex, info, entry.buyback, self.iconSize)
+    row:Show(); button:Show()
+    BindItemTint(self, row, entry.itemID)
 end
 
 local function SetAllSlots(enabled)
@@ -583,7 +1723,7 @@ end
 
 function VendorList:HasActiveFilters()
     local settings = ns:GetSettings('vendorList')
-    if settings.hideUnusable or settings.hideSoldOut
+    if settings.hideUnusable or settings.hideSoldOut or settings.favoritesOnly
         or settings.filterProfessions or settings.filterClasses then
         return true
     end
@@ -603,6 +1743,7 @@ function VendorList:ResetFilters()
     local settings = ns:GetSettings('vendorList')
     settings.hideUnusable = false
     settings.hideSoldOut = false
+    settings.favoritesOnly = false
     settings.filterProfessions = false
     settings.filterClasses = false
     local slots = {}
@@ -610,7 +1751,7 @@ function VendorList:ResetFilters()
     settings.slots = slots
     if ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
     self:UpdateFilterResetButton()
-    if self.active then self:ApplyFilters(true) end
+    if self.active then self:ApplyFilters(false, false, true) end
 end
 
 local function AddMenuTooltip(description, title, body)
@@ -628,6 +1769,14 @@ local function AddLegacyCheckbox(level, label, checked, callback, description)
         tooltipTitle=description and label,
         tooltipText=description,
         tooltipOnButton=description and true or nil}, level)
+end
+
+local function PriorityDescription(list, option)
+    if option.key == 'prioritizeTrackedReagents'
+        and (list.trackedRecipeListUnavailable or (list.trackedRecipeMissing or 0) > 0) then
+        return option.description .. ' Some tracked recipe data is unavailable.'
+    end
+    return option.description
 end
 
 function VendorList:CreateFilterDropdown()
@@ -710,21 +1859,22 @@ function VendorList:CreateFilterDropdown()
 
     if useModernMenu then
         dropdown:SetupMenu(function(_, root)
-            local function addFilter(label, setting, description)
+            local function addCheckbox(label, setting, description)
                 local item = root:CreateCheckbox(label,
                     function() return ns:GetSettings('vendorList')[setting] == true end,
                     function() ToggleSetting(setting) end)
                 AddMenuTooltip(item, label, description)
             end
-            addFilter('Usable items only', 'hideUnusable',
+            addCheckbox('Usable items only', 'hideUnusable',
                 'Hide items this character cannot use or purchase.')
-            addFilter('In stock only', 'hideSoldOut',
+            addCheckbox('In stock only', 'hideSoldOut',
                 'Hide items the vendor is currently sold out of.')
+            addCheckbox(FAVORITES_FILTER_LABEL, 'favoritesOnly', FAVORITES_FILTER_DESCRIPTION)
             root:CreateDivider()
-            addFilter('Hide recipes for other professions', 'filterProfessions',
+            addCheckbox('Hide recipes for other professions', 'filterProfessions',
                 'Hide recipes for professions this character has not learned.')
-            addFilter('Hide class-restricted items', 'filterClasses',
-                'Hide items restricted to other classes or unusable armor and weapons.')
+            addCheckbox('Hide class-restricted items', 'filterClasses',
+                'Hide items explicitly restricted to other classes, as well as armor and weapons your class cannot use.')
             local slots = root:CreateButton(SLOTS or 'Slots')
             AddMenuTooltip(slots, SLOTS or 'Slots',
                 'Choose which equipment-slot categories stay visible in the vendor list.')
@@ -743,6 +1893,11 @@ function VendorList:CreateFilterDropdown()
                         return not values or values[slotKey] ~= false
                     end,
                     function() ToggleSlot(slotKey) end)
+            end
+            root:CreateDivider()
+            root:CreateTitle('Prioritize items')
+            for _, option in ipairs(PRIORITY_OPTIONS) do
+                addCheckbox(option.label, option.key, PriorityDescription(self, option))
             end
         end)
     else
@@ -771,98 +1926,144 @@ function VendorList:CreateFilterDropdown()
             AddLegacyCheckbox(level, 'In stock only', settings.hideSoldOut,
                 function() ToggleSetting('hideSoldOut') end,
                 'Hide items the vendor is currently sold out of.')
+            AddLegacyCheckbox(level, FAVORITES_FILTER_LABEL, settings.favoritesOnly,
+                function() ToggleSetting('favoritesOnly') end, FAVORITES_FILTER_DESCRIPTION)
             UIDropDownMenu_AddButton({text=' ', isTitle=true, notCheckable=true}, level)
             AddLegacyCheckbox(level, 'Hide recipes for other professions', settings.filterProfessions,
                 function() ToggleSetting('filterProfessions') end,
                 'Hide recipes for professions this character has not learned.')
             AddLegacyCheckbox(level, 'Hide class-restricted items', settings.filterClasses,
                 function() ToggleSetting('filterClasses') end,
-                'Hide items restricted to other classes or unusable armor and weapons.')
+                'Hide items explicitly restricted to other classes, as well as armor and weapons your class cannot use.')
             UIDropDownMenu_AddButton({text=SLOTS or 'Slots', hasArrow=true, notCheckable=true,
                 value='slots', menuList='slots', tooltipTitle=SLOTS or 'Slots',
                 tooltipText='Choose which equipment-slot categories stay visible in the vendor list.',
                 tooltipOnButton=true}, level)
+            UIDropDownMenu_AddButton({text='Prioritize items', isTitle=true, notCheckable=true}, level)
+            for _, option in ipairs(PRIORITY_OPTIONS) do
+                local setting = option.key
+                AddLegacyCheckbox(level, option.label, settings[setting],
+                    function() ToggleSetting(setting) end, PriorityDescription(self, option))
+            end
         end)
     end
     return dropdown
 end
 
-function VendorList:Render()
+function VendorList:Render(reorderRequest)
     if not self.active or self.rendering then return end
+    if not reorderRequest then self:CancelReorderTransition() end
     local first = math.floor(self.scroll:GetVerticalScroll() / self.rowPitch) + 1
     local visible = math.ceil(self.scroll:GetHeight() / self.rowPitch) + 1
-    if self.renderFirst == first and self.renderRevision == self.revision and self.renderVisible == visible then return end
+    if self.renderFirst == first and self.renderRevision == self.revision and self.renderVisible == visible then
+        local animationEnabled = REORDER_PRESETS[ns:GetSettings('vendorList').reorderAnimation or 'fast'] ~= nil
+        local state, captureVisuals
+        if animationEnabled then
+            if self.builtRenderedState then
+                state, captureVisuals = self.builtRenderedState, true
+            elseif self.renderedState then
+                state = self.renderedState
+            else
+                state = self:CaptureRenderedState(first, visible)
+            end
+        end
+        if state then
+            state.first, state.visible = first, visible
+            state.scroll, state.rowPitch = self.scroll:GetVerticalScroll(), self.rowPitch
+            state.tab = MerchantFrame and MerchantFrame.selectedTab
+            if captureVisuals then CaptureSnapshotVisible(self, state) end
+            self.renderedState = state
+        end
+        self.builtRenderedState = nil
+        return
+    end
     self.rendering = true
+    local rowsByKey = reorderRequest and {} or nil
     for slot = 1, visible do
         local displayIndex = first + slot - 1
         local row = self.rows[slot] or self:CreateRow(slot)
         local entry = self.visibleEntries[displayIndex]
-        local button = row.ItemButton
-        if row.identity ~= (entry and entry.key) then CancelBinding(button); row.identity = entry and entry.key end
         row:ClearAllPoints()
         row:SetPoint('TOPLEFT', self.child, 'TOPLEFT', 0, -(displayIndex - 1) * self.rowPitch)
         row:SetWidth(self.scroll:GetWidth())
         if entry then
-            local info, sourceIndex = entry.info, entry.index
-            button:SetID(sourceIndex)
-            button.name, button.texture, button.link = info.name, info.texture, entry.link
-            button.hasItem = true
-            button.extendedCost = not entry.buyback and info.hasExtendedCost or nil
-            button.price = (not button.extendedCost or (info.price or 0) > 0) and (info.price or 0) or nil
-            button.showNonrefundablePrompt = not entry.buyback and C_MerchantFrame.IsMerchantItemRefundable
-                and not C_MerchantFrame.IsMerchantItemRefundable(sourceIndex) or false
-            row.Quantity.itemButton = button
-            local maxStack = not entry.buyback and GetMerchantItemMaxStack(sourceIndex) or 0
-            row.Quantity:SetShown(maxStack and maxStack > 1 or false)
-            row.Quantity:SetEnabled(maxStack and maxStack > 1 or false)
-            row.BuyArea:ClearAllPoints()
-            row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
-            row.BuyArea:SetPoint('BOTTOMRIGHT', row.Quantity:IsShown() and row.Quantity or row,
-                row.Quantity:IsShown() and 'BOTTOMLEFT' or 'BOTTOMRIGHT', row.Quantity:IsShown() and -2 or -4, 0)
-            local stock = info.numAvailable
-            local stockText = not entry.buyback and stock and stock >= 0 and ('[' .. stock .. '] ') or ''
-            local stackText = (info.stackCount or 1) > 1 and (' x' .. info.stackCount) or ''
-            row.Name:SetText(stockText .. info.name .. stackText)
-            SetItemButtonTexture(button, info.texture)
-            SetItemButtonCount(button, info.stackCount)
-            SetItemButtonStock(button, entry.buyback and -1 or stock)
-            if button.Count then button.Count:Hide() end
-            if button.Stock then button.Stock:Hide() end
-            MerchantFrameItem_UpdateQuality(row, entry.link, info.isBound)
-            if button.IconQuestTexture then
-                if TEXTURE_ITEM_QUEST_BANG then button.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG) end
-                button.IconQuestTexture:SetShown(not not info.isQuestStartItem)
-            end
-            local style = self:GetRowStyle(entry, displayIndex)
-            if style == 'unusable' then row.StatusBackground:SetColorTexture(0.55, 0.025, 0.015, 0.24)
-            elseif style == 'soldOut' then row.StatusBackground:SetColorTexture(0.38, 0.38, 0.38, 0.2)
-            elseif style == 'alternate' then row.StatusBackground:SetColorTexture(0.15, 0.15, 0.15, 0.13)
-            else row.StatusBackground:SetColorTexture(1, 1, 1, 0.035) end
-            local r, g, b = 1, 1, 1
-            if info.isUsable == false or info.isPurchasable == false then g, b = 0, 0 end
-            if not entry.buyback and stock == 0 then r, g, b = r * 0.5, g * 0.5, b * 0.5 end
-            local icon = button.Icon or _G[button:GetName() .. 'IconTexture']
-            if icon then icon:SetVertexColor(r, g, b) end
-            UpdateCosts(row, sourceIndex, info, entry.buyback, self.iconSize)
-            row:Show(); button:Show()
+            self:RenderEntry(row, entry, displayIndex)
+            if rowsByKey then rowsByKey[entry.key] = row end
         else
-            button.hasItem = nil
+            row.ItemButton.hasItem = nil
             row.Quantity.itemButton = nil
+            row.identity, row.displayIndex, row.boundEntry = nil, displayIndex, nil
             row.Quantity:Hide()
+            BindItemTint(self, row, nil)
             row:Hide()
         end
     end
-    for slot = visible + 1, #self.rows do CancelBinding(self.rows[slot].ItemButton); self.rows[slot]:Hide() end
+    for slot = visible + 1, #self.rows do
+        local row = self.rows[slot]
+        CancelBinding(row.ItemButton)
+        BindItemTint(self, row, nil)
+        row.displayIndex, row.boundEntry = nil, nil
+        row:Hide()
+    end
     self.renderFirst, self.renderRevision, self.renderVisible = first, self.revision, visible
     self.rendering = false
+    local animationEnabled = REORDER_PRESETS[ns:GetSettings('vendorList').reorderAnimation or 'fast'] ~= nil
+    local renderedState = animationEnabled and (self.builtRenderedState or self.renderedState
+        or self:CaptureRenderedState(first, visible)) or nil
+    if renderedState then
+        renderedState.first, renderedState.visible = first, visible
+        renderedState.scroll, renderedState.rowPitch = self.scroll:GetVerticalScroll(), self.rowPitch
+        renderedState.tab = MerchantFrame and MerchantFrame.selectedTab
+        CaptureSnapshotVisible(self, renderedState)
+    end
+    self.renderedState = renderedState
+    self.builtRenderedState = nil
+    if reorderRequest then self:StartReorderTransition(reorderRequest, renderedState, rowsByKey) end
 end
 
-function VendorList:CollectEntries()
-    local buyback = MerchantFrame.selectedTab == 2
+local function GetSaleItemID(index, info, link)
+    if info and info.currencyID then return end
+    local itemID
+    if link then
+        itemID = tonumber(link:match('|Hitem:(%d+)') or link:match('^item:(%d+)'))
+    elseif GetMerchantItemID and not (info and info.spellID) then
+        itemID = GetMerchantItemID(index)
+    end
+    if IsItemID(itemID) then return itemID end
+end
+
+local function RecordOffer(offers, itemID, index, info)
+    local name, stock
+    if info then name, stock = info.name, info.numAvailable end
+    local inStock
+    if stock ~= nil then inStock = stock == -1 or stock > 0 end
+    local offer = offers[itemID]
+    if not offer then
+        offers[itemID] = {name = name, inStock = inStock, merchantIndex = index, entryCount = 1}
+        return
+    end
+    offer.name = offer.name or name
+    offer.entryCount = offer.entryCount + 1
+    if inStock and not offer.inStock then
+        offer.inStock, offer.merchantIndex = true, index
+    elseif inStock == nil and not offer.inStock then
+        offer.inStock = nil
+    end
+end
+
+local function CollectInventory(buyback, offersOnly)
     local total = buyback and GetNumBuybackItems() or GetMerchantNumItems()
-    self.entries = {}
+    local entries, offers, waitingForItems = {}, {}, false
+    local settings = ns:GetSettings('vendorList')
+    local needsRules = not offersOnly and ns.VendorFilters and (settings.filterClasses or settings.filterProfessions
+        or ns.VendorFilters:HasSlotFilter(settings))
+    local known = zTweaksDB.knownVendorItems
+    if not buyback and type(known) ~= 'table' then
+        known = {}
+        zTweaksDB.knownVendorItems = known
+    end
     for index = 1, total do
-        local info, link
+        local info, link, itemID
         if buyback then
             local name, texture, price, quantity, stock, usable, bound = GetBuybackItemInfo(index)
             if name then info = {name = name, texture = texture, price = price, stackCount = quantity,
@@ -871,22 +2072,40 @@ function VendorList:CollectEntries()
         else
             info = C_MerchantFrame.GetItemInfo(index)
             link = GetMerchantItemLink(index)
+            itemID = GetSaleItemID(index, info, link)
+            if itemID then
+                known[itemID] = true
+                RecordOffer(offers, itemID, index, info)
+                if not (info and info.name) then waitingForItems = true end
+            elseif not link and not (info and (info.currencyID or info.spellID)) then
+                waitingForItems = true
+            end
         end
-        if info and info.name then
+        if not offersOnly and info and info.name then
             local name, texture, stock = info.name, info.texture, info.numAvailable
             if info.currencyID and CurrencyContainerUtil then
                 name, texture, stock = CurrencyContainerUtil.GetCurrencyContainerInfo(info.currencyID, stock, name, texture, nil)
             end
-            local entry = {index = index, info = info, link = link, buyback = buyback}
-            local settings = ns:GetSettings('vendorList')
-            if ns.VendorFilters and (settings.filterClasses or settings.filterProfessions
-                or ns.VendorFilters:HasSlotFilter(settings)) then
-                entry.rules = ns.VendorFilters:GetRules(link)
-            end
+            local entry = {index = index, info = info, link = link, buyback = buyback, itemID = itemID}
+            if needsRules then entry.rules = ns.VendorFilters:GetRules(link) end
             info.name, info.texture, info.numAvailable = name, texture, stock
             entry.searchText = tostring(name):lower()
             entry.key = (buyback and 'buyback:' or 'vendor:') .. index .. ':' .. (link or name)
-            self.entries[#self.entries + 1] = entry
+            entries[#entries + 1] = entry
+        end
+    end
+    return entries, offers, waitingForItems
+end
+
+function VendorList:CollectEntries(rebuild)
+    local buyback = MerchantFrame.selectedTab == 2
+    if not buyback then
+        self.entries, currentVendorItems, self.waitingForVendorItemData = CollectInventory(false)
+    else
+        self.entries = CollectInventory(true)
+        if rebuild or not currentVendorItems then
+            local _
+            _, currentVendorItems, self.waitingForVendorItemData = CollectInventory(false, true)
         end
     end
     self.cacheTab = MerchantFrame.selectedTab
@@ -905,6 +2124,7 @@ function VendorList:CreateList()
     scroll:SetScrollChild(child)
     scroll:SetScript('OnVerticalScroll', function(_, offset)
         scroll:SetVerticalScroll(offset)
+        if self.internalScrollUpdate then return end
         if scrollbar and scrollbar.zTweaksUpdateEndStates then scrollbar.zTweaksUpdateEndStates(offset) end
         self:Render()
     end)
@@ -964,17 +2184,18 @@ function VendorList:HideGrid()
     end
 end
 
-function VendorList:QueueRefresh(rebuild)
+function VendorList:QueueRefresh(rebuild, pricesOnly)
     if not self.active then return end
     self.pendingRebuild = self.pendingRebuild or rebuild
+    self.pendingRefilter = self.pendingRefilter or not pricesOnly
     if self.pending then return end
     local ticket = {}
     self.pending = ticket
     C_Timer.After(0, function()
         if self.pending ~= ticket then return end
-        local shouldRebuild = self.pendingRebuild
-        self.pending, self.pendingRebuild = nil, nil
-        self:Refresh(shouldRebuild)
+        local shouldRebuild, shouldRefilter = self.pendingRebuild, self.pendingRefilter
+        self.pending, self.pendingRebuild, self.pendingRefilter = nil, nil, nil
+        self:Refresh(shouldRebuild, shouldRefilter)
     end)
 end
 
@@ -987,20 +2208,30 @@ function VendorList:RestoreGrid()
 end
 
 function VendorList:Stop()
+    self:CancelReorderTransition()
     local wasActive = self.active
-    self.active, self.pending, self.pendingRebuild = false, nil, false
+    self.active, self.pending, self.pendingRebuild, self.pendingRefilter = false, nil, nil, nil
+    currentVendorItems, self.waitingForVendorItemData = nil, false
     for _, event in ipairs(updateEvents) do self.events:UnregisterEvent(event) end
     if ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
     if self.scroll then self.scroll:Hide() end
     if self.searchBox then self.searchBox:Hide() end
     if self.filterDropdown then self.filterDropdown:Hide() end
     if self.filterResetButton then self.filterResetButton:Hide() end
-    for _, row in ipairs(self.rows) do CancelBinding(row.ItemButton) end
+    for _, row in ipairs(self.rows) do
+        CancelBinding(row.ItemButton)
+        BindItemTint(self, row, nil)
+    end
     self.cacheTab, self.lastTab, self.renderRevision = nil, nil, nil
-    if wasActive then self:RestoreGrid() end
+    self.renderedState, self.builtRenderedState, self.priorityByKey = nil, nil, nil
+    if wasActive then
+        self:RestoreGrid()
+        NotifyVendorUpdate('closed')
+    end
 end
 
-function VendorList:Refresh(rebuild)
+function VendorList:Refresh(rebuild, refilter)
+    self:CancelReorderTransition()
     if not MerchantFrame:IsShown() or not ns:GetSettings('vendorList').enabled then
         local wasActive = self.active
         self:Stop()
@@ -1009,13 +2240,22 @@ function VendorList:Refresh(rebuild)
     end
     if not self.scroll then self:CreateList() end
     if not self.active then
+        self:RefreshSelectedRecipe()
+        self:RefreshTrackedRecipes()
         self.active = true
         for _, event in ipairs(updateEvents) do self.events:RegisterEvent(event) end
         self.searchBox:Show(); self.filterDropdown:Show()
         self:UpdateFilterResetButton()
+    elseif rebuild and (self.trackedRecipeMissing > 0 or self.trackedRecipeListUnavailable) then
+        self:RefreshTrackedRecipes()
     end
     local tabChanged = self.cacheTab ~= MerchantFrame.selectedTab
-    if rebuild or tabChanged or not self.cacheTab then self:CollectEntries() end
+    if tabChanged and ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
+    if (rebuild or tabChanged) and MerchantFrame.selectedTab ~= 2
+        and ns:GetSettings('vendorList').filterClasses and ns.VendorFilters then
+        ns.VendorFilters:RetryUnavailableClassScans()
+    end
+    if rebuild or tabChanged then self:CollectEntries(rebuild) end
     local reset = self.lastTab ~= MerchantFrame.selectedTab
     if reset then
         local bottom = MerchantFrame.selectedTab == 2 and BUYBACK_LIST_BOTTOM or MERCHANT_LIST_BOTTOM
@@ -1023,7 +2263,7 @@ function VendorList:Refresh(rebuild)
     end
     self.lastTab = MerchantFrame.selectedTab
     self.revision = (self.revision or 0) + 1
-    self:BuildVisibleEntries()
+    if rebuild or tabChanged or refilter ~= false then self:BuildVisibleEntries() end
     self.child:SetWidth(self.scroll:GetWidth())
     self.child:SetHeight(math.max(1, self.count * self.rowPitch))
     self.scroll:UpdateScrollChildRect()
@@ -1038,19 +2278,41 @@ function VendorList:Refresh(rebuild)
     self:HideGrid()
     self.scroll:Show()
     self:Render()
+    if rebuild or tabChanged then NotifyVendorUpdate('inventory') end
 end
 
 function VendorList:OnSettingsChanged(setting)
+    if setting == 'favoriteHighlightColor' or setting == 'favoriteHighlightOpacity'
+        or setting == 'reagentHighlightColor' or setting == 'reagentHighlightOpacity' then
+        self:RefreshItemHighlights()
+        return
+    end
     self:UpdateFilterResetButton()
     if setting == 'enabled' then
+        local wasActive = self.active
         self:Refresh(true)
+        if not wasActive and not self.active then NotifyVendorUpdate('availability') end
     elseif setting == 'rowHeight' then
         self:SetRowHeight(ns:GetSettings('vendorList').rowHeight)
+    elseif setting == 'reorderAnimation' then
+        self:CancelReorderTransition()
+        if self.active then
+            local animationEnabled = REORDER_PRESETS[ns:GetSettings('vendorList').reorderAnimation or 'fast'] ~= nil
+            if animationEnabled then self:ApplyFilters(false)
+            else self.renderedState, self.builtRenderedState, self.priorityByKey = nil, nil, nil end
+        end
+    elseif setting == 'prioritizeFavorites' or setting == 'prioritizeTrackedReagents'
+        or setting == 'prioritizeSelectedReagents' then
+        if self.active then self:ApplyFilters(false, true) end
+    elseif self.active and FILTER_SETTINGS[setting] then
+        local classFilterEnabled = setting == 'filterClasses'
+            and ns:GetSettings('vendorList').filterClasses == true
+        if setting == 'filterClasses' and not classFilterEnabled and ns.VendorFilters then
+            ns.VendorFilters:CancelClassScans()
+        end
+        self:ApplyFilters(false, false, true, classFilterEnabled)
     elseif self.active then
-        if setting == 'filterClasses' or setting == 'filterProfessions' then
-            if not ns:GetSettings('vendorList').filterClasses and ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
-            self:ApplyFilters(true)
-        else self:ApplyFilters(true) end
+        self:ApplyFilters(true)
     end
 end
 
@@ -1061,12 +2323,41 @@ function VendorList:Initialize()
     self.events = CreateFrame('Frame')
     self.events:RegisterEvent('MERCHANT_SHOW')
     self.events:RegisterEvent('MERCHANT_CLOSED')
-    self.events:SetScript('OnEvent', function(_, event)
-        if event == 'MERCHANT_CLOSED' then self:Stop()
+    self.events:RegisterEvent('ADDON_LOADED')
+    local professionEventSet = {}
+    for _, event in ipairs(professionEvents) do
+        professionEventSet[event] = true
+        pcall(self.events.RegisterEvent, self.events, event)
+    end
+    pcall(self.events.RegisterEvent, self.events, 'TRACKED_RECIPE_UPDATE')
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback('zTweaks.Crafting.SelectedRecipeChanged',
+            function() self:QueueRecipeRefresh(false) end, self)
+    end
+    WatchCraftProfit()
+    self.events:SetScript('OnEvent', function(_, event, arg1, arg2)
+        if event == 'ADDON_LOADED' then
+            if arg1 == 'CraftProfit' then WatchCraftProfit() end
+            if arg1 == 'CraftProfit' or arg1 == 'Auctionator' then QueueProviderUpdate() end
+        elseif event == 'TRACKED_RECIPE_UPDATE' then
+            if self.trackedRecipeCache and IsItemID(arg1) then
+                self.trackedRecipeCache[arg1], self.trackedRecipeCache[-arg1] = nil, nil
+            end
+            self:QueueRecipeRefresh(true)
+        elseif professionEventSet[event] then
+            local retryTracked = self.trackedRecipeCache == nil or self.trackedRecipeMissing > 0
+                or self.trackedRecipeListUnavailable
+            self:QueueRecipeRefresh(retryTracked)
+        elseif event == 'MERCHANT_CLOSED' then self:Stop()
         elseif event == 'MERCHANT_SHOW' then
+            if ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
             if self.searchBox then self.searchBox:SetText('') end
             self:Refresh(true)
-        else self:QueueRefresh(event == 'MERCHANT_UPDATE' or event == 'MERCHANT_FILTER_ITEM_UPDATE') end
+        elseif event == 'GET_ITEM_INFO_RECEIVED' then
+            if arg2 ~= false and ns.VendorFilters then ns.VendorFilters:RetryClassScanForItem(arg1) end
+            self:QueueRefresh(self.waitingForVendorItemData, false)
+        else self:QueueRefresh(event == 'MERCHANT_UPDATE' or event == 'MERCHANT_FILTER_ITEM_UPDATE',
+            event == 'PLAYER_MONEY') end
     end)
     hooksecurefunc('MerchantFrame_Update', function()
         if self.active then self:HideGrid() end

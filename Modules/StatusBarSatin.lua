@@ -9,9 +9,9 @@ local MODERN_TEXTURE_REFERENCE_RADIUS = 100
 local MODERN_TEXTURE_MAX_WIDTH = 32
 local MODERN_TEXTURE_RIM_WIDTH_RATIO = .0045
 local BRONZE = {.66, .49, .28, .90}
-local START_BORDER_WIDTH = 1
-local START_FADE_WIDTH = 3
-local START_FADE_BRIGHTNESS = .20
+local SEPARATOR_SHADOW_MAX_OPACITY = .95
+local SEPARATOR_SHADOW_OPACITY_MULTIPLIER = 1
+local SEPARATOR_SHADOW_REFERENCE_OPACITY = .95
 local TRACK_OPACITY = .98
 local XP_COLOR = {.50, .19, .74, 1}
 local RESTED_XP_COLOR = {.15, .48, .86, 1}
@@ -118,13 +118,16 @@ function Satin.CreateArc(parent, kind, side, configureNative, positionNative)
     detail:SetAllPoints(frame)
     detail:EnableMouse(false)
     arc.detail = detail
-    local startFade = detail:CreateTexture(nil, 'OVERLAY', nil, 0)
-    startFade:SetColorTexture(1, 1, 1, 1)
-    local left = side == 'Left'
-    local startBorder = detail:CreateTexture(nil, 'OVERLAY', nil, 0)
-    startFade:SetPoint(left and 'RIGHT' or 'LEFT', startBorder, left and 'LEFT' or 'RIGHT')
-    arc.startBorder = startBorder
-    arc.startFade = startFade
+    -- The full ring mask gives both halves one continuous top and bottom shadow.
+    if side == 'Left' then
+        arc.separatorShadow = detail:CreateTexture(nil, 'OVERLAY', nil, 0)
+        if arc.separatorShadow.SetSnapToPixelGrid then
+            arc.separatorShadow:SetSnapToPixelGrid(false)
+        end
+        arc.separatorShadow:SetBlendMode('BLEND')
+        arc.separatorShadow:SetAlpha(Clamp(SEPARATOR_SHADOW_MAX_OPACITY / SEPARATOR_SHADOW_REFERENCE_OPACITY
+            * SEPARATOR_SHADOW_OPACITY_MULTIPLIER, 0, 1))
+    end
     arc.cap = NewSlice(detail, 'OVERLAY', 2, false)
 
     if kind == 'xp' then
@@ -162,10 +165,6 @@ function Satin.CreateArc(parent, kind, side, configureNative, positionNative)
         local strata, level = parent:GetFrameStrata(), parent:GetFrameLevel()
         if self.inner == inner and self.outer == outer and self.strata == strata and self.level == level then return end
         self.inner, self.outer, self.strata, self.level, self.thickness = inner, outer, strata, level, outer - inner
-        startBorder:ClearAllPoints()
-        startBorder:SetPoint(left and 'RIGHT' or 'LEFT', detail, 'CENTER', 0, -(inner + outer) / 2)
-        startBorder:SetSize(START_BORDER_WIDTH, outer - inner)
-        startFade:SetSize(START_FADE_WIDTH, outer - inner)
         frame:SetFrameStrata(strata)
         frame:SetFrameLevel(level + 1)
         detail:SetFrameStrata(strata)
@@ -199,17 +198,24 @@ function Satin.CreateArc(parent, kind, side, configureNative, positionNative)
             end
             self.sliceRevision = nil
         end
+        if self.separatorShadow then
+            local shadowPath = ASSET .. ('Shadow%02d.tga'):format(stride)
+            if self.shadowTexturePath ~= shadowPath then
+                self.separatorShadow:SetTexture(shadowPath)
+                self.shadowTexturePath = shadowPath
+            end
+            self.separatorShadow:ClearAllPoints()
+            self.separatorShadow:SetPoint('CENTER', detail, 'CENTER')
+            self.separatorShadow:SetSize(outer / MODERN_TEXTURE_OUTER_RATIO,
+                outer / MODERN_TEXTURE_OUTER_RATIO)
+            self.separatorShadow:Show()
+        end
     end
 
     function arc:SetState(state, settings, now, fallbackTrack, reserveColor)
         Satin.UpdateProgress(self, state, now, settings.animateGains ~= false)
         local rested = (state.restedXP or 0) > 0
         self.color = kind == 'xp' and (rested and RESTED_XP_COLOR or XP_COLOR) or state.color
-        local r, g, b = unpack(self.color)
-        r, g, b = r * START_FADE_BRIGHTNESS, g * START_FADE_BRIGHTNESS, b * START_FADE_BRIGHTNESS
-        startBorder:SetColorTexture(r, g, b, 1)
-        startFade:SetGradient('HORIZONTAL', CreateColor(r, g, b, left and 0 or 1),
-            CreateColor(r, g, b, left and 1 or 0))
         self.trackColor = state.trackColor or fallbackTrack
         self.reserveColor = reserveColor
         self.reserveEnd = rested and state.restedEndProgress or 0

@@ -2,6 +2,11 @@ local _, ns = ...
 local Filters = {ruleCache = {}, classQueue = {}, queuedItems = {}, queueGeneration = 0}
 ns.VendorFilters = Filters
 
+local CLASS_SCAN_BATCH_SIZE = 6
+local CLASS_SCAN_BUDGET_MS = 1.0
+local CLASS_SCAN_YIELD_SECONDS = 0.01
+local CLASS_SCAN_MAX_ATTEMPTS = 2
+
 local recipeSubclasses = {[1]=true,[2]=true,[3]=true,[4]=true,[5]=true,[6]=true,[7]=true,[8]=true,[9]=true,[10]=true,[11]=true}
 local druidRestrictions = {
     [4] = {[3]=true,[4]=true,[6]=true}, -- mail, plate, shields
@@ -59,36 +64,71 @@ local function Clean(text)
     return text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', ''):match('^%s*(.-)%s*$')
 end
 
+local function AddTooltipLine(lines, text)
+    text = Clean(text)
+    if text and text ~= '' then lines[#lines + 1] = text end
+end
+
+local function HasCachedItemData(link)
+    local getItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
+    if not getItemInfo then return true end
+    local ok, name = pcall(getItemInfo, link)
+    return ok and type(name) == 'string' and name ~= ''
+end
+
 local function GetTooltipLines(link)
     if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
         local ok, info = pcall(C_TooltipInfo.GetHyperlink, link)
         if ok and info and type(info.lines) == 'table' then
             local lines = {}
-            for _, line in ipairs(info.lines) do lines[#lines + 1] = Clean(line.leftText) end
-            return lines
+            for _, line in ipairs(info.lines) do
+                if type(line) == 'table' then
+                    AddTooltipLine(lines, line.leftText)
+                    AddTooltipLine(lines, line.rightText)
+                end
+            end
+            if #lines > 0 and HasCachedItemData(link) then return lines end
         end
     end
     if not scanner then
-        scanner = CreateFrame('GameTooltip', 'zTweaksVendorRuleScanner', UIParent, 'GameTooltipTemplate')
+        local ok, result = pcall(CreateFrame, 'GameTooltip', 'zTweaksVendorRuleScanner', UIParent, 'GameTooltipTemplate')
+        if not ok then return nil end
+        scanner = result
     end
-    scanner:SetOwner(UIParent, 'ANCHOR_NONE')
-    scanner:ClearLines()
-    local ok = pcall(scanner.SetHyperlink, scanner, link)
-    if not ok then scanner:Hide(); return nil end
+    local ok = pcall(function()
+        scanner:SetOwner(UIParent, 'ANCHOR_NONE')
+        scanner:ClearLines()
+        scanner:SetHyperlink(link)
+    end)
+    if not ok then
+        if scanner and scanner.Hide then pcall(scanner.Hide, scanner) end
+        return nil
+    end
     local lines = {}
-    for index = 1, scanner:NumLines() do
-        local text = _G['zTweaksVendorRuleScannerTextLeft' .. index]
-        lines[#lines + 1] = Clean(text and text:GetText())
+    local lineCountOK, lineCount = pcall(scanner.NumLines, scanner)
+    if lineCountOK and type(lineCount) == 'number' then
+        for index = 1, lineCount do
+            local left = _G['zTweaksVendorRuleScannerTextLeft' .. index]
+            local right = _G['zTweaksVendorRuleScannerTextRight' .. index]
+            if left and left.GetText then
+                local textOK, text = pcall(left.GetText, left)
+                if textOK then AddTooltipLine(lines, text) end
+            end
+            if right and right.GetText then
+                local textOK, text = pcall(right.GetText, right)
+                if textOK then AddTooltipLine(lines, text) end
+            end
+        end
     end
-    scanner:Hide()
-    return lines
+    if scanner and scanner.Hide then pcall(scanner.Hide, scanner) end
+    if #lines > 0 and HasCachedItemData(link) then return lines end
 end
 
 local function ParseAllowedClasses(lines)
     local format = ITEM_CLASSES_ALLOWED
-    if type(format) ~= 'string' then return nil end
+    if type(format) ~= 'string' then return nil, false end
     local startAt, endAt = format:find('%%s')
-    if not startAt then return nil end
+    if not startAt then return nil, false end
     local prefix, suffix = format:sub(1, startAt - 1), format:sub(endAt + 1)
     local names, result = {}, {}
     for _, tableName in ipairs({'LOCALIZED_CLASS_NAMES_MALE', 'LOCALIZED_CLASS_NAMES_FEMALE'}) do
@@ -104,12 +144,14 @@ local function ParseAllowedClasses(lines)
             local found = false
             for part in list:gmatch('[^,]+') do
                 local token = names[Clean(part)]
-                if not token then return nil end -- Unknown names fail open.
+                if not token then return nil, true end -- Unknown names fail open but the tooltip was complete.
                 result[token], found = true, true
             end
-            if found then return result end
+            if found then return result, true end
+            return nil, false
         end
     end
+    return nil, true
 end
 
 local function GetItemID(link)
@@ -142,44 +184,119 @@ function Filters:CancelClassScans()
     self.queueGeneration = self.queueGeneration + 1
     self.queueScheduled = false
     self.classQueue, self.queueIndex, self.queuedItems = {}, nil, {}
+    self.queueNeedsVisibleRefresh = false
+    self.queueFilterTransition = false
+end
+
+function Filters:MarkClassScansForFilterTransition()
+    self.queueFilterTransition = true
+end
+
+function Filters:ClearClassScanFilterTransition()
+    self.queueFilterTransition = false
+end
+
+local function ProfileMilliseconds()
+    if debugprofilestop then
+        local ok, value = pcall(debugprofilestop)
+        if ok and type(value) == 'number' then return value end
+    end
+    if GetTimePreciseSec then
+        local ok, value = pcall(GetTimePreciseSec)
+        if ok and type(value) == 'number' then return value * 1000 end
+    end
+    return (GetTime and GetTime() or 0) * 1000
+end
+
+local function IsItemVisible(module, itemID)
+    for _, entry in ipairs(module.visibleEntries or {}) do
+        if not entry.buyback and (entry.itemID == itemID or GetItemID(entry.link) == itemID) then return true end
+    end
+    return false
 end
 
 function Filters:ProcessClassScans(generation)
     if generation ~= self.queueGeneration then return end
-    local processed = 0
-    while self.queueIndex and self.queueIndex <= #self.classQueue and processed < 6 do
+    local processed, startedAt = 0, ProfileMilliseconds()
+    while self.queueIndex and self.queueIndex <= #self.classQueue and processed < CLASS_SCAN_BATCH_SIZE do
         local entry = self.classQueue[self.queueIndex]
         self.queueIndex, processed = self.queueIndex + 1, processed + 1
         local rules = self.ruleCache[entry.id]
-        local lines = GetTooltipLines(entry.link)
         if rules then
-            rules.classes = lines and ParseAllowedClasses(lines) or nil
-            rules.classScanComplete = true -- Missing tooltip data fails open.
+            rules.classScanAttempts = (rules.classScanAttempts or 0) + 1
+            rules.classScanLink = entry.link
+            local ok, lines = pcall(GetTooltipLines, entry.link)
+            if ok and lines then
+                local parseOK, classes, complete = pcall(ParseAllowedClasses, lines)
+                if parseOK and complete then
+                    rules.classes = classes
+                    rules.classScanComplete = true
+                    local module = ns.modules.vendorList
+                    local character = self.character
+                    if classes and character and character.class and not classes[character.class]
+                        and module and IsItemVisible(module, entry.id) then
+                        self.queueNeedsVisibleRefresh = true
+                    end
+                end
+            end
         end
         self.queuedItems[entry.id] = nil
+        if ProfileMilliseconds() - startedAt >= CLASS_SCAN_BUDGET_MS then break end
     end
     if self.queueIndex and self.queueIndex <= #self.classQueue then
-        C_Timer.After(0, function() Filters:ProcessClassScans(generation) end)
+        C_Timer.After(CLASS_SCAN_YIELD_SECONDS, function() Filters:ProcessClassScans(generation) end)
     else
+        local refreshVisible = self.queueNeedsVisibleRefresh
+        local animateRefresh = self.queueFilterTransition == true
         self.classQueue, self.queueIndex, self.queuedItems, self.queueScheduled = {}, nil, {}, false
+        self.queueNeedsVisibleRefresh, self.queueFilterTransition = false, false
         local module = ns.modules.vendorList
-        if module and module.active then module:ApplyFilters(false) end
+        local settings = ns:GetSettings('vendorList')
+        if refreshVisible and module and module.active and settings.filterClasses
+            and MerchantFrame and MerchantFrame:IsShown() and MerchantFrame.selectedTab ~= 2 then
+            module:ApplyFilters(false, false, animateRefresh)
+        end
     end
 end
 
-function Filters:QueueClassScan(link)
+function Filters:QueueClassScan(link, allowRetry)
     local itemID = GetItemID(link)
     if not itemID then return end
     local rules = GetRules(link)
-    if not rules or (rules.classID ~= 2 and rules.classID ~= 4)
-        or rules.classScanComplete or self.queuedItems[itemID] then return end
+    if not rules or rules.classScanComplete or self.queuedItems[itemID] then return end
+    local attempts = rules.classScanAttempts or 0
+    if attempts >= CLASS_SCAN_MAX_ATTEMPTS or (attempts > 0 and not allowRetry) then return end
     self.queuedItems[itemID] = true
     self.classQueue[#self.classQueue + 1] = {id = itemID, link = link}
     if self.queueScheduled then return end
     self.queueScheduled = true
+    self.queueNeedsVisibleRefresh = false
     if not self.queueIndex then self.queueIndex = 1 end
     local generation = self.queueGeneration
-    C_Timer.After(0, function() Filters:ProcessClassScans(generation) end)
+    C_Timer.After(CLASS_SCAN_YIELD_SECONDS, function() Filters:ProcessClassScans(generation) end)
+end
+
+function Filters:RetryClassScanForItem(itemID)
+    local module = ns.modules.vendorList
+    local settings = ns:GetSettings('vendorList')
+    if not module or not module.active or not settings.filterClasses or not MerchantFrame
+        or not MerchantFrame:IsShown() or MerchantFrame.selectedTab == 2 then return end
+    local rules = self.ruleCache[tonumber(itemID)]
+    if rules and not rules.classScanComplete and rules.classScanAttempts == 1 and rules.classScanLink then
+        self:QueueClassScan(rules.classScanLink, true)
+    end
+end
+
+function Filters:RetryUnavailableClassScans()
+    local module = ns.modules.vendorList
+    local settings = ns:GetSettings('vendorList')
+    if not module or not module.active or not settings.filterClasses or not MerchantFrame
+        or not MerchantFrame:IsShown() or MerchantFrame.selectedTab == 2 then return end
+    for _, rules in pairs(self.ruleCache) do
+        if not rules.classScanComplete and rules.classScanAttempts == 1 and rules.classScanLink then
+            self:QueueClassScan(rules.classScanLink, true)
+        end
+    end
 end
 
 function Filters:Prepare()
@@ -224,7 +341,7 @@ function Filters:ShouldHide(entry, settings)
                 if subclasses and subclasses[rules.subclassID] then return true, 'class' end
             end
             if rules.classes and character.class and not rules.classes[character.class] then return true, 'class' end
-            if (rules.classID == 2 or rules.classID == 4) and not rules.classScanComplete then
+            if not rules.classScanComplete then
                 self:QueueClassScan(entry.link)
             end
         end

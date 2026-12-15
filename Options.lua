@@ -1,4 +1,71 @@
 local _, ns = ...
+
+local function CreateVendorHighlightOptions(panel, top)
+    top = top or -373
+    local heading = panel:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
+    heading:SetPoint('TOPLEFT', 18, top)
+    heading:SetText('Row Highlights')
+    local opacityLabel = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
+    opacityLabel:SetPoint('TOPLEFT', 188, top)
+    opacityLabel:SetText('Opacity')
+
+    local function AddHighlight(label, key, name, y)
+        local colorSetting, opacitySetting = key .. 'HighlightColor', key .. 'HighlightOpacity'
+        local caption = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlight')
+        caption:SetPoint('TOPLEFT', 18, y - 5)
+        caption:SetText(label)
+
+        local swatch = CreateFrame('Button', name .. 'Swatch', panel, 'ColorSwatchTemplate')
+        swatch:SetSize(24, 24)
+        swatch:SetPoint('TOPLEFT', 144, y)
+        local function ShowColor(color)
+            swatch:SetColorRGB(color[1], color[2], color[3])
+        end
+        swatch:SetScript('OnShow', function() ShowColor(ns:GetSettings('vendorList')[colorSetting]) end)
+        swatch:SetScript('OnClick', function()
+            local picker = ColorPickerFrame
+            if not (picker and picker.SetupColorPickerAndShow) then return end
+            local previous = ns:GetSettings('vendorList')[colorSetting]
+            local function ApplyColor(color)
+                ns:SetSetting('vendorList', colorSetting, color)
+                ShowColor(color)
+            end
+            picker:SetupColorPickerAndShow({
+                r = previous[1], g = previous[2], b = previous[3], hasOpacity = false,
+                swatchFunc = function() ApplyColor({picker:GetColorRGB()}) end,
+                cancelFunc = function() ApplyColor(previous) end,
+            })
+        end)
+
+        local slider = CreateFrame('Slider', name .. 'Opacity', panel, 'OptionsSliderTemplate')
+        slider:SetPoint('TOPLEFT', 188, y - 4)
+        slider:SetWidth(145)
+        slider:SetMinMaxValues(0, 1)
+        slider:SetValueStep(.01)
+        if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+        local value = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
+        value:SetPoint('LEFT', slider, 'RIGHT', 10, 0)
+        slider:SetScript('OnValueChanged', function(_, opacity)
+            local percent = math.floor(opacity * 100 + .5)
+            value:SetText(percent .. '%')
+            if ns:GetSettings('vendorList')[opacitySetting] ~= percent / 100 then
+                ns:SetSetting('vendorList', opacitySetting, percent / 100)
+            end
+        end)
+        local function RefreshOpacity()
+            local opacity = ns:GetSettings('vendorList')[opacitySetting]
+            value:SetText(math.floor(opacity * 100 + .5) .. '%')
+            slider:SetValue(opacity)
+        end
+        slider:SetScript('OnShow', RefreshOpacity)
+        ShowColor(ns:GetSettings('vendorList')[colorSetting])
+        RefreshOpacity()
+    end
+
+    AddHighlight('Favorites', 'favorite', 'zTweaksVendorFavoriteHighlight', top - 24)
+    AddHighlight('Recipe reagents', 'reagent', 'zTweaksVendorReagentHighlight', top - 60)
+end
+
 function ns:InitializeOptions()
     local root = CreateFrame('Frame', 'zTweaksOptions')
     local rootTitle = root:CreateFontString(nil, 'ARTWORK', 'GameFontNormalLarge')
@@ -47,6 +114,8 @@ function ns:InitializeOptions()
         'Browse your character’s item pickups and group roll results.')
     local addonCompartmentPanel, addonCompartmentCategory = CreateModulePanel('Addon Compartment',
         'Build a configurable minimap shortcut menu from safe Blizzard, LDB, LibDBIcon, and manual sources.')
+    local mapPinsPanel, mapPinsCategory = CreateModulePanel('WorldMap Pins',
+        'Share native personal map pins with your group and choose how to receive them.')
     local miscPanel, miscCategory = CreateModulePanel('Misc Tweaks',
         'Optional adjustments for other addons.')
     local waylaidPanel, waylaidCategory = CreateModulePanel('Waylaid Costs',
@@ -62,6 +131,7 @@ function ns:InitializeOptions()
         lootFeed = lootFeedCategory,
         lootHistory = historyCategory,
         addonCompartment = addonCompartmentCategory,
+        worldMapPings = mapPinsCategory,
         miscTweaks = miscCategory,
         waylaidCosts = waylaidCategory,
     }
@@ -79,6 +149,7 @@ function ns:InitializeOptions()
         {key = 'lootFeed', name = 'Loot Feed', category = lootFeedCategory, setting = 'enabled'},
         {key = 'lootHistory', name = 'Loot Log', category = historyCategory, setting = 'enabled'},
         {key = 'addonCompartment', name = 'Addon Compartment', category = addonCompartmentCategory, setting = 'enabled'},
+        {key = 'worldMapPings', name = 'WorldMap Pins', category = mapPinsCategory, setting = 'enabled'},
         {key = 'miscTweaks', name = 'Misc Tweaks', category = miscCategory, setting = 'enabled'},
         {key = 'waylaidCosts', name = 'Waylaid Costs', category = waylaidCategory, setting = 'enabled'},
     }
@@ -160,6 +231,8 @@ function ns:InitializeOptions()
         check:SetChecked(ns:GetSettings(module)[setting])
         return check
     end
+
+    ns:BuildWorldMapPinsOptions(mapPinsPanel, Check)
 
     Check(miscPanel, 'zTweaksMiscCraftProfitToggle', 'Show CraftProfit toggle beside Create',
         'miscTweaks', 'enabled', -76, 'Hide or show the CraftProfit summary using the arrow beside the crafting button.')
@@ -531,13 +604,53 @@ function ns:InitializeOptions()
     end)
     zTweaksVendorRowHeightSlider:SetValue(ns:GetSettings('vendorList').rowHeight)
 
+    local reorderAnimationLabel = vendorPanel:CreateFontString('zTweaksVendorReorderAnimationLabel',
+        'ARTWORK', 'GameFontNormal')
+    reorderAnimationLabel:SetPoint('TOPLEFT', 18, -164)
+    reorderAnimationLabel:SetText('List animations')
+    local reorderAnimation = CreateFrame('DropdownButton', 'zTweaksVendorReorderAnimation',
+        vendorPanel, 'WowStyle1DropdownTemplate')
+    reorderAnimation:SetPoint('TOPLEFT', 18, -184)
+    reorderAnimation:SetSize(250, 25)
+    local reorderAnimationChoices = {
+        {'off', 'Off'}, {'fast', 'Fast'}, {'medium', 'Medium'}, {'slow', 'Slow'},
+    }
+    local function RefreshVendorReorderAnimation()
+        local selected = ns:GetSettings('vendorList').reorderAnimation or 'fast'
+        for _, choice in ipairs(reorderAnimationChoices) do
+            if choice[1] == selected then reorderAnimation:OverrideText(choice[2]); return end
+        end
+        reorderAnimation:OverrideText('Fast')
+    end
+    reorderAnimation:SetupMenu(function(_, menu)
+        for _, choice in ipairs(reorderAnimationChoices) do
+            local key, label = choice[1], choice[2]
+            menu:CreateRadio(label,
+                function() return (ns:GetSettings('vendorList').reorderAnimation or 'fast') == key end,
+                function()
+                    ns:SetSetting('vendorList', 'reorderAnimation', key)
+                    RefreshVendorReorderAnimation()
+                end, key)
+        end
+    end)
+    reorderAnimation:SetScript('OnShow', RefreshVendorReorderAnimation)
+    reorderAnimation:SetScript('OnEnter', function(button)
+        GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
+        GameTooltip:SetText('List animations')
+        GameTooltip:AddLine('Smoothly animate vendor items when their sorting priority or visibility changes.',
+            1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    reorderAnimation:SetScript('OnLeave', GameTooltip_Hide)
+    RefreshVendorReorderAnimation()
+
     local function UpdateVendorSizeControls()
         local enabled = ns:GetSettings('vendorList').sizeOverride == true
         zTweaksVendorItemTextSizeSlider:SetEnabled(enabled)
         zTweaksVendorCurrencySizeSlider:SetEnabled(enabled)
     end
     local vendorSizeToggle = Check(vendorPanel, 'zTweaksVendorSizeOverrideToggle',
-        'Override Vendor Text & Currency Sizes', 'vendorList', 'sizeOverride', -194,
+        'Override Vendor Text & Currency Sizes', 'vendorList', 'sizeOverride', -230,
         'Enable separate item-name and price sizing for vendor rows. Coin and alternate-currency icons scale with the currency text size.')
     vendorSizeToggle:SetScript('OnClick', function(button)
         ns:SetSetting('vendorList', 'sizeOverride', button:GetChecked() == true)
@@ -575,14 +688,15 @@ function ns:InitializeOptions()
         return slider
     end
     zTweaksVendorItemTextSizeSlider = VendorSizeSlider('zTweaksVendorItemTextSizeSlider',
-        'Item Name Size', 'itemTextSize', -230, -254)
+        'Item Name Size', 'itemTextSize', -266, -290)
     zTweaksVendorCurrencySizeSlider = VendorSizeSlider('zTweaksVendorCurrencySizeSlider',
-        'Currency Size', 'currencySize', -286, -310)
+        'Currency Size', 'currencySize', -322, -346)
     UpdateVendorSizeControls()
 
     local vendorNote = vendorPanel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
-    vendorNote:SetPoint('TOPLEFT', 18, -340)
+    vendorNote:SetPoint('TOPLEFT', 18, -376)
     vendorNote:SetText('Search and all item filters are available directly on the vendor window. Custom sizing is off by default.')
+    CreateVendorHighlightOptions(vendorPanel, -410)
 
     Check(craftingPanel, 'zTweaksCraftingToggle', 'Enable Crafting Features',
         'crafting', 'enabled', -76,
@@ -590,6 +704,9 @@ function ns:InitializeOptions()
     Check(craftingPanel, 'zTweaksCraftingSquareBorderToggle', 'Use Solid Square Quality Border',
         'crafting', 'squareQualityBorder', -112,
         'Use the simple square quality border instead of Blizzard’s textured item-quality frame.')
+    Check(craftingPanel, 'zTweaksCraftingVendorReagentToggle', 'Show Vendor Reagent Indicators',
+        'crafting', 'vendorReagentIndicators', -148,
+        'Mark vendor-sold reagents. Click a glowing bag to find the reagent in the current vendor’s list.')
 
     Check(editModePanel, 'zTweaksEditModeMasterToggle', 'Enable Edit Mode Tweaks',
         'editModeTweaks', 'enabled', -76,
@@ -893,6 +1010,7 @@ function ns:InitializeOptions()
         elseif command == 'feed' then Settings.OpenToCategory(lootFeedCategory:GetID())
         elseif command == 'feed test' then ns.LootFeed.Test()
         elseif command == 'feed clear' then ns.LootFeed.ClearTests()
-        else print('zTweaks: /zt opens settings; /zt log, /zt history or /lh opens Loot Log; /zt loot opens Loot Rolls; /zt loot test|clear controls roll previews; /zt feed opens Loot Feed; /zt feed test|clear controls feed previews.') end
+        elseif command == 'pins' or command == 'pings' then Settings.OpenToCategory(mapPinsCategory:GetID())
+        else print('zTweaks: /zt opens settings, /zt log, /zt history or /lh opens Loot Log, /zt loot opens Loot Rolls, /zt loot test|clear controls roll previews, /zt feed opens Loot Feed, /zt feed test|clear controls feed previews, and /zt pins opens WorldMap Pins.') end
     end
 end

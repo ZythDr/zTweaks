@@ -434,6 +434,7 @@ end
 local ROLL_TOOLTIP_ICON_COLUMN = 19
 local ROLL_TOOLTIP_VALUE_COLUMN = 26
 local ROLL_TOOLTIP_NAME_GAP = 2
+local ROLL_TOOLTIP_FALLBACK_NAME_WIDTH = 220
 local ROLL_TOOLTIP_HORIZONTAL_PADDING = 24
 local PERSISTED_ROW_ALPHA = 0.80
 local PERSISTED_BACKGROUND_ALPHA = 0.65
@@ -650,9 +651,16 @@ local function RollTooltip(owner, entry)
             columns.value:SetText(valueColumn)
             columns.value:Show()
             columns.name:SetText(nameColumn)
-            columns.name:SetWidth(math.max(1, columns.name:GetStringWidth() + 2))
+            -- Forever can protect the measured width when the font string is anchored to GameTooltip.
+            local nameWidth = columns.name:GetStringWidth()
+            if (issecretvalue and issecretvalue(nameWidth)) or type(nameWidth) ~= 'number' then
+                nameWidth = ROLL_TOOLTIP_FALLBACK_NAME_WIDTH
+            else
+                nameWidth = math.max(1, nameWidth + 2)
+            end
+            columns.name:SetWidth(nameWidth)
             columns.name:Show()
-            maxNameWidth = math.max(maxNameWidth, columns.name:GetStringWidth())
+            maxNameWidth = math.max(maxNameWidth, nameWidth)
         end
         rollCount = rollCount + 1
     end
