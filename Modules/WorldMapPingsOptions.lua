@@ -1,47 +1,32 @@
 local _, ns = ...
 local KEY = 'worldMapPings'
 
-function ns:BuildWorldMapPinsOptions(panel, Check)
-    local module = self.modules[KEY]
+function ns:BuildWorldMapPinsOptions(panel, UI)
+    local module, layout = self.modules[KEY], panel.layout
     local checks = {}
-    local function Checkbox(label, setting, y, tooltip)
-        local button = Check(panel, 'zTweaksWorldMapPins_' .. setting, label, KEY, setting, y, tooltip)
-        checks[setting] = button
-        return button
-    end
-    local function Heading(label, y)
-        local text = panel:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
-        text:SetPoint('TOPLEFT', 18, y)
-        text:SetText(label)
+    local function Checkbox(label, setting, tooltip, dependsOn)
+        checks[setting] = UI.Check(panel, 'zTweaksWorldMapPins_' .. setting, label, setting, tooltip, dependsOn, true)
     end
 
-    Checkbox('Enable WorldMap Pins', 'enabled', -76, 'Enable sharing and the native map pin enhancement.')
-    Heading('Map Pin Sharing', -115)
-    Checkbox('Broadcast map pins', 'broadcast', -134, 'Share new map pins with group members using zTweaks.')
-    Checkbox('Automatically accept shared map pins', 'autoAccept', -162,
-        'Place incoming pins automatically when the game allows it.')
-    local protect = Checkbox('Protect manually placed map pins', 'protectPersonalWaypoint', -190,
-        'Keep your current personal map pin and put incoming pins in chat.')
-    protect:ClearAllPoints()
-    protect:SetPoint('TOPLEFT', 32, -190)
+    Checkbox('Enable WorldMap Pins', 'enabled', 'Enable sharing and the native map pin enhancement.')
+    layout:Heading('Map pin sharing')
+    Checkbox('Broadcast map pins', 'broadcast', 'Share new map pins with group members using zTweaks.')
+    Checkbox('Automatically accept shared map pins', 'autoAccept', 'Place incoming pins automatically when the game allows it.')
+    Checkbox('Protect manually placed map pins', 'protectPersonalWaypoint',
+        'Keep your current personal map pin and put incoming pins in chat.', 'autoAccept')
 
-    local label = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlight')
-    label:SetText('Share current map pin')
-    label:SetPoint('TOPLEFT', 18, -229)
-    local binding = CreateFrame('Button', nil, panel, 'UIPanelButtonTemplate')
-    binding:SetSize(166, 24)
-    binding:SetPoint('LEFT', label, 'RIGHT', 10, 0)
+    layout:Text('Share current map pin', UI.labelFont)
+    local controls = CreateFrame('Frame', nil, panel)
+    layout:Add(controls, 24)
+    local binding = UI.CreateButton(controls, nil, '', 166)
+    binding:SetPoint('LEFT')
     binding:RegisterForClicks('AnyUp')
-    local clear = CreateFrame('Button', nil, panel, 'UIPanelButtonTemplate')
-    clear:SetSize(62, 24)
-    clear:SetPoint('LEFT', binding, 'RIGHT', 5, 0)
-    clear:SetText('Clear')
-    local note = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
-    note:SetPoint('TOPLEFT', 18, -253)
-    note:SetText('Use middle click, Mouse Button 4 or 5 on the map. Alt is optional.')
+    local clear = UI.CreateButton(controls, nil, 'Clear', 62)
+    clear:SetPoint('LEFT', binding, 'RIGHT', 8, 0)
+    layout:Text('Use middle click, Mouse Button 4 or 5 on the map. Alt is optional.')
 
-    Heading('Native Map Pin Enhancements', -289)
-    Checkbox('Open chat when Shift-clicking a map pin', 'quickShare', -308,
+    layout:Heading('Native map pin enhancements')
+    Checkbox('Open chat when Shift-clicking a map pin', 'quickShare',
         'Insert the link using your native chat-link modifier without changing the chat channel.')
 
     local capturing = false
@@ -49,7 +34,9 @@ function ns:BuildWorldMapPinsOptions(panel, Check)
         local settings = ns:GetSettings(KEY)
         for setting, check in pairs(checks) do
             check:SetChecked(settings[setting])
-            check:SetEnabled(setting == 'enabled' or (settings.enabled and (setting ~= 'protectPersonalWaypoint' or settings.autoAccept)))
+            local enabled = setting == 'enabled' or (settings.enabled and (setting ~= 'protectPersonalWaypoint' or settings.autoAccept))
+            check:SetEnabled(enabled)
+            check:SetAlpha(enabled and 1 or .5)
         end
         binding:SetEnabled(settings.enabled)
         clear:SetEnabled(settings.enabled and settings.shareBinding ~= '')

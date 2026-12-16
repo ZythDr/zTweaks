@@ -1,7 +1,7 @@
 return function(ns, test, eq, frame, lib)
     test('editModeOptionsShortcutClosesEditorBeforeOpeningSettings', function()
         local visibility = ns.EditModeVisibility
-        local oldManager, oldOpen = EditModeManagerFrame, Settings.OpenToCategory
+        local oldManager, oldOpen = EditModeManagerFrame, ns.OpenOptions
         local manager = frame(nil, UIParent)
         EditModeManagerFrame = manager
         manager:SetScript('OnHide', function()
@@ -10,17 +10,17 @@ return function(ns, test, eq, frame, lib)
         end)
         lib.editing = true; lib.callbacks.enter()
         local button = assert(visibility.optionsButton, 'mover list needs an options shortcut')
-        local category
-        Settings.OpenToCategory = function(id)
+        local page
+        ns.OpenOptions = function(_, key)
             eq(manager:IsShown(), false, 'close Edit Mode before opening Settings')
             eq(lib.editing, false)
             eq(ns.LootRolls.Count(), 0, 'editor previews must be cleaned up')
-            category = id
+            page = key
         end
         button.scripts.OnClick(button)
-        eq(category, ns.settingsCategories.root:GetID())
+        eq(page,'overview')
         eq(visibility.panel:IsShown(), false)
-        Settings.OpenToCategory, EditModeManagerFrame = oldOpen, oldManager
+        ns.OpenOptions, EditModeManagerFrame = oldOpen, oldManager
     end)
 
     test('editModeVisibilityPanelToggleDoesNotChangeMoverChoices', function()

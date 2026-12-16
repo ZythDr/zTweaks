@@ -1265,7 +1265,7 @@ function AddonCompartment:RefreshDiscovery(forceFullScan)
     self.capability = self:GetCapabilityStatus()
     self:DiscoverSources()
     self:ApplyVisibility()
-    if self.optionsBuilt and self.optionsViewport and self.optionsViewport:IsShown() then self:RefreshOptions() end
+    if self.optionsPage and self.optionsPage:IsVisible() then self:RefreshOptions() end
     return self.capability.blizzard
 end
 

@@ -1,4 +1,5 @@
 local _, ns = ...
+local Artwork = ns.CardArtwork
 local VendorList = {rows = {}, entries = {}, visibleEntries = {}, active = false, rowHeight = 24}
 local slotDefaults = {}
 for _, option in ipairs(ns.VendorFilters.slotOptions) do slotDefaults[option.key] = true end
@@ -20,16 +21,10 @@ ns:RegisterModule('vendorList', VendorList, {
 local updateEvents = {'MERCHANT_UPDATE', 'MERCHANT_FILTER_ITEM_UPDATE', 'PLAYER_MONEY',
     'BAG_UPDATE_DELAYED', 'CURRENCY_DISPLAY_UPDATE', 'GET_ITEM_INFO_RECEIVED'}
 local QUANTITY_BUTTON_WIDTH = 14
-local QUANTITY_GRADIENT_ATLAS = 'spellbook-Tab-Frame-glow-gradient-C60'
 local ITEM_ICON_LEFT_INSET = 3
 local ITEM_TOOLTIP_GAP = 5
 local ITEM_TOOLTIP_SCREEN_INSET = 4
-local ROW_BACKGROUND_ATLAS = 'friends-card-disabled'
-local ROW_COLOR_MASK_ATLAS = 'friends-card-disabled'
 local ROW_GRADIENT_BOTTOM_MULTIPLIER = 0.65
-local ROW_BACKGROUND_ALPHA = 1.0
-local ROW_BACKGROUND_ROTATION = 0
-local ROW_HOVER_ATLAS = 'friends-card-selected'
 local ROW_HOVER_ALPHA = 0.90
 local ROW_ARTWORK_INSET_X = 0
 local ROW_ARTWORK_INSET_Y = 1
@@ -1614,6 +1609,7 @@ function VendorList:StyleRow(row)
     local scale = iconSize / nativeIconSize
     row.displayedIconSize = iconSize
     row:SetHeight(self.rowHeight)
+    Artwork.UpdateVariant(row.StatusArtwork, row.StatusMask, row.BuyAreaHighlight, nil, self.rowHeight - ROW_ARTWORK_INSET_Y * 2)
     button:SetScale(1)
     button:SetSize(iconSize, iconSize)
     ScaleItemButtonArtwork(row, scale)
@@ -1693,31 +1689,12 @@ function VendorList:CreateRow(slot, parent, isProxy)
     _G[row:GetName() .. 'NameFrame']:Hide()
     row.Name:ClearAllPoints()
 
-    local card = row:CreateTexture(nil, 'BACKGROUND', nil, -2)
-    card:SetAtlas(ROW_BACKGROUND_ATLAS, false)
-    card:SetBlendMode('BLEND')
-    card:SetAlpha(ROW_BACKGROUND_ALPHA)
-    card:SetRotation(ROW_BACKGROUND_ROTATION)
-    card:SetPoint('TOPLEFT', row, 'TOPLEFT', ROW_ARTWORK_INSET_X, -ROW_ARTWORK_INSET_Y)
-    card:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -ROW_ARTWORK_INSET_X, ROW_ARTWORK_INSET_Y)
-    row.StatusArtwork = card
-
-    local mask = row:CreateMaskTexture()
-    mask:SetAtlas(ROW_COLOR_MASK_ATLAS, false)
-    mask:SetRotation(ROW_BACKGROUND_ROTATION)
-    mask:SetAllPoints(card)
-    row.StatusMask = mask
-
+    row.StatusArtwork, row.StatusMask = Artwork.CreateCard(row, ROW_ARTWORK_INSET_X, ROW_ARTWORK_INSET_Y,
+        self.rowHeight - ROW_ARTWORK_INSET_Y * 2)
     row.StatusBackground = CreateRowColorLayer(row, -1)
     row.ItemTint = CreateRowColorLayer(row, 0)
     row.ItemTint:Hide()
-    local highlight = row:CreateTexture(nil, 'BACKGROUND', nil, 2)
-    highlight:SetAtlas(ROW_HOVER_ATLAS, false)
-    highlight:SetBlendMode('ADD')
-    highlight:SetAlpha(ROW_HOVER_ALPHA)
-    highlight:SetAllPoints(card)
-    highlight:Hide()
-    row.BuyAreaHighlight = highlight
+    row.BuyAreaHighlight = Artwork.CreateHover(row, row.StatusArtwork, ROW_HOVER_ALPHA)
     local area = CreateFrame('Button', nil, row)
     area:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
     area:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -22, 0)
@@ -1761,16 +1738,8 @@ function VendorList:CreateRow(slot, parent, isProxy)
         quantity:RegisterForClicks('LeftButtonUp')
         quantity:SetScript('OnMouseDown', function() row.mouseDownIdentity = row.identity end)
     end
-    local quantityGradient = row:CreateTexture(nil, 'BACKGROUND', nil, 3)
-    ApplyQuantityGlowColor(quantityGradient, ns:GetSettings('vendorList'))
-    local quantityFade = row:CreateMaskTexture()
-    quantityFade:SetAtlas(QUANTITY_GRADIENT_ATLAS, false)
-    quantityFade:SetRotation(math.pi / 2)
-    quantityFade:SetAllPoints(quantityGradient)
-    quantityGradient:AddMaskTexture(quantityFade)
-    quantityGradient:AddMaskTexture(row.StatusMask)
-    quantityGradient:Hide()
-    row.QuantityGradient = quantityGradient
+    row.QuantityGradient = Artwork.CreateEdgeGlow(row, row.StatusMask)
+    ApplyQuantityGlowColor(row.QuantityGradient, ns:GetSettings('vendorList'))
     if not isProxy then
         quantity:SetScript('OnClick', function(button)
             local downIdentity = row.mouseDownIdentity

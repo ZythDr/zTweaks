@@ -56,6 +56,7 @@ local function Frame(kind, parent)
     function f:SetHighlightTexture(value) self.highlight = value end
     function f:SetTexture(value) self.texture = value end
     function f:SetAtlas(value) self.atlas = value end
+    function f:SetAlpha(value) self.alpha = value end
     function f:SetText(value) self.text = value end
     function f:GetChecked() return self.checked end
     function f:SetChecked(value) self.checked = value end
@@ -310,12 +311,21 @@ local function Client(name, surname, overrides, lateMap)
     client.module:Initialize()
     function client:Options()
         local panel, checks = Frame('Frame'), {}
-        ns:BuildWorldMapPinsOptions(panel, function(parent, _, _, _, key)
-            local check = Frame('CheckButton', parent)
-            check:SetScript('OnClick', function(self) client:Set(key, self:GetChecked()) end)
-            checks[key] = check
-            return check
-        end)
+        panel.layout = {Add = function() end, Heading = function() end, Text = function() end}
+        ns:BuildWorldMapPinsOptions(panel, {
+            Check = function(parent, _, _, key)
+                local check = Frame('CheckButton', parent)
+                check:SetScript('OnClick', function(self) client:Set(key, self:GetChecked()) end)
+                checks[key] = check
+                return check
+            end,
+            CreateButton = function(parent, _, label, width)
+                local button = Frame('Button', parent)
+                button:SetSize(width, 24)
+                button:SetText(label)
+                return button
+            end,
+        })
         return panel, checks
     end
     return client

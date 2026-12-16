@@ -1547,8 +1547,7 @@ function Feed:SetupEditMode()
     if lib.AddFrameSettingsButtons then
         lib:AddFrameSettingsButtons(anchor, {{text = 'Open Loot Feed Settings', click = function()
             if EditModeManagerFrame and EditModeManagerFrame:IsShown() then EditModeManagerFrame:Hide() end
-            local category = ns.settingsCategories and ns.settingsCategories.lootFeed
-            if category then Settings.OpenToCategory(category:GetID()) end
+            ns:OpenOptions('lootFeed')
         end}})
     end
     lib:RegisterCallback('layout', function(layout) self:Place(layout) end)

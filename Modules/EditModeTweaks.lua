@@ -862,11 +862,7 @@ function EditModeTweaks:SetupFPSCounter()
 		pcall(lib.AddFrameSettingsButtons, lib, handle, {{
 			text = 'Open zTweaks Settings',
 			click = function()
-				local category = ns.settingsCategories and ns.settingsCategories.editModeTweaks
-				if category and category.GetID and Settings and Settings.OpenToCategory then
-					local categoryID = category:GetID()
-					if categoryID then Settings.OpenToCategory(categoryID) end
-				end
+				ns:OpenOptions('editModeTweaks')
 			end,
 		}})
 	end

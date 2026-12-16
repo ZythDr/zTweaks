@@ -137,10 +137,8 @@ function Visibility:EnsurePanel()
         options:SetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -PADDING, PADDING)
         options:SetText('zTweaks Options')
         options:SetScript('OnClick', function()
-            local category = ns.settingsCategories and ns.settingsCategories.root
-            if not category then return end
             if EditModeManagerFrame then EditModeManagerFrame:Hide() end
-            Settings.OpenToCategory(category:GetID())
+            ns:OpenOptions('overview')
         end)
         self.optionsButton = options
         self.panel = panel

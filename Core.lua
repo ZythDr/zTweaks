@@ -46,6 +46,7 @@ function ns:SetSetting(key, setting, value)
     self:GetSettings(key)[setting] = value
     local module = self.modules[key]
     if module and module.initialized then module:OnSettingsChanged(setting) end
+    if self.RefreshOptionsState then self:RefreshOptionsState(key, setting) end
 end
 
 function ns:SetEnabled(key, enabled)
@@ -55,6 +56,7 @@ function ns:SetEnabled(key, enabled)
         if module.OnSettingsChanged then module:OnSettingsChanged('enabled')
         else module:Refresh() end
     end
+    if self.RefreshOptionsState then self:RefreshOptionsState(key, 'enabled') end
 end
 
 local function InitializeModules()

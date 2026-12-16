@@ -2,6 +2,8 @@
 local root = arg[1] or '.'
 local frames, hooks, timers = {}, {}, {}
 local methods = {}
+unpack = unpack or table.unpack
+UISpecialFrames = {}
 function GetTime() return 100 end
 EventRegistry={callbacks={}}
 function EventRegistry:RegisterCallback(name,callback,owner)
@@ -42,6 +44,20 @@ function methods:SetShown(v) self.shown=not not v end
 function methods:SetSize(w,h) local changed=self.width~=w or self.height~=h;self.width=w;self.height=h;if changed and self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self,w,h) end end
 function methods:SetWidth(w) self.width=w end
 function methods:SetHeight(h) self.height=h end
+function methods:GetSize() return self.width,self.height end
+function methods:GetStringHeight() return 14 end
+function methods:GetContentHeight() return 28 end
+function methods:SetShadowColor(...) end
+function methods:SetShadowOffset(...) end
+function methods:SetHyperlinksEnabled(value) self.hyperlinksEnabled=value end
+function methods:SetHyperlinkFormat(value) self.hyperlinkFormat=value end
+function methods:SetHorizTile(v) self.horizTile=v end
+function methods:SetVertTile(v) self.vertTile=v end
+function methods:SetToplevel(v) self.topLevel=v end
+function methods:SetResizable(v) self.resizable=v end
+function methods:SetResizeBounds(...) self.resizeBounds={...} end
+function methods:Raise() self.raised=true end
+function methods:StartSizing(edge) self.sizing=edge end
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:GetLeft() return self.left end
@@ -72,6 +88,7 @@ end
 function methods:Enable() self:SetEnabled(true) end
 function methods:Disable() self:SetEnabled(false) end
 function methods:SetVerticalScroll(v) self.scroll=v end
+function methods:GetVerticalScrollRange() return math.max(0,(self.child and self.child:GetHeight() or 0)-self:GetHeight()) end
 function methods:GetVerticalScroll() return self.scroll or 0 end
 function methods:SetScrollChild(f) self.child=f end
 function methods:UpdateScrollChildRect() end
@@ -218,6 +235,17 @@ function methods:SetTexelSnappingBias(v) self.texelSnappingBias=v end
 function methods:SetTexCoord(...) self.texCoord={...} end
 function methods:SetTextColor(...) self.textColor={...} end
 function methods:EnableMouse(v) self.mouseEnabled=v end
+function methods:EnableKeyboard(v) self.keyboardEnabled=v end
+function methods:HighlightText() end
+function methods:SetFocus()
+    self.focused=true
+    if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+end
+function methods:ClearFocus()
+    if not self.focused then return end
+    self.focused=false
+    if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+end
 function methods:IsMouseEnabled() return self.mouseEnabled == true end
 function methods:IsEventRegistered(event) return self.events[event] == true end
 function methods:SetMotionScriptsWhileDisabled(value) self.motionWhileDisabled = value end
@@ -318,6 +346,9 @@ function CreateFrame(kind,name,parent,template)
         f.Label, f.Button = frame(nil,f), frame(nil,f)
     end
     if template=='MinimalSliderWithSteppersTemplate' then
+        f.Back=frame(nil,f);f.Forward=frame(nil,f)
+        f.Back:SetScript('OnClick',function() if f:IsEnabled() then f:SetValue(f:GetValue()-f:GetValueStep()) end end)
+        f.Forward:SetScript('OnClick',function() if f:IsEnabled() then f:SetValue(f:GetValue()+f:GetValueStep()) end end)
         function f:RegisterCallback(_, callback, owner) self.callback,self.owner=callback,owner end
         function f:Init(value, minimum, maximum, steps)
             self:SetMinMaxValues(minimum, maximum)
@@ -329,7 +360,9 @@ function CreateFrame(kind,name,parent,template)
             if self.callback then self.callback(self.owner,value) end
         end
     end
-    if template=='BasicFrameTemplateWithInset' then f.TitleText=frame(nil,f) end
+    if template=='BasicFrameTemplate' or template=='BasicFrameTemplateWithInset' or template=='PortraitFrameTemplate' then
+        f.TitleText=frame(nil,f);f.CloseButton=frame(nil,f)
+    end
     if template=='LargeSideTabButtonTemplate' then
         f.Icon=f:CreateTexture(nil,'ARTWORK')
         function f:SetFillToInterior(value) self.fillToInterior=value end
@@ -664,7 +697,7 @@ end
 function editModeLib:IsInEditMode() return self.editing end
 function editModeLib:GetActiveLayoutName() return self.currentLayout end
 ns.LibEditMode=editModeLib
-load('Modules/VendorFilters.lua');load('Modules/VendorList.lua');load('Modules/Crafting.lua');loadOptional('Modules/EditModeTweaks.lua');load('Modules/StatusBarSatin.lua');loadOptional('Modules/StatusBars.lua');loadOptional('Modules/CooldownBars.lua');load('Modules/LootRollStyles.lua');loadOptional('Modules/LootRolls.lua');loadOptional('Modules/AddonCompartment.lua');loadOptional('Modules/AddonCompartmentOptions.lua')
+load('CardArtwork.lua');load('Modules/VendorFilters.lua');load('Modules/VendorList.lua');load('Modules/Crafting.lua');loadOptional('Modules/EditModeTweaks.lua');load('Modules/StatusBarSatin.lua');loadOptional('Modules/StatusBars.lua');loadOptional('Modules/CooldownBars.lua');load('Modules/LootRollStyles.lua');loadOptional('Modules/LootRolls.lua');loadOptional('Modules/AddonCompartment.lua');loadOptional('Modules/AddonCompartmentOptions.lua')
 load('Modules/LootFeedStyles.lua');load('Modules/LootFeed.lua');load('Modules/LootHistory.lua');load('Modules/LootHistoryWindow.lua')
 function IsInGroup() return false end
 function IsInRaid() return false end
@@ -672,7 +705,7 @@ function GetNormalizedRealmName() return 'TestRealm' end
 function UnitFullName() return 'Tester', 'TestRealm' end
 if not UnitClass then function UnitClass() return 'Mage', 'MAGE' end end
 loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
-load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('Options.lua')
+load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('OptionsWindow.lua');load('OptionsControls.lua');load('Modules/VendorListOptions.lua');load('Options.lua')
 local function event(e,...)
     for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end
 end
@@ -727,6 +760,7 @@ end)
 zTweaksDB={modules={auctionResolver={enabled=true},statusBars={enabled=true,widthPercent=50,barHeight=6,xpFormat='current',showRestedXP=true,showQuestXP=true}}}
 zTweaksCharDB={}
 event('ADDON_LOADED','zTweaks');event('PLAYER_LOGIN')
+local optionsAtLogin, vendorOptionsAtLogin=zTweaksOptionsWindow,zTweaksVendorRowHeightSlider
 test('WorldMap Pins uses the existing profile and settings category',function()
     local settings=ns:GetSettings('worldMapPings')
     eq(settings.enabled,true)
@@ -735,9 +769,9 @@ test('WorldMap Pins uses the existing profile and settings category',function()
     eq(settings.protectPersonalWaypoint,true)
     eq(settings.shareBinding,'')
     SlashCmdList.ZTWEAKS('pins')
-    eq(openedCategory,ns.settingsCategories.worldMapPings:GetID())
+    eq(zTweaksOptionsWindow.activeKey,'worldMapPings')
     SlashCmdList.ZTWEAKS('pings')
-    eq(openedCategory,ns.settingsCategories.worldMapPings:GetID())
+    eq(zTweaksOptionsWindow.activeKey,'worldMapPings')
 end)
 local v=ns.modules.vendorList
 assert(v,'Vendor List feature must be registered separately')
@@ -1094,7 +1128,8 @@ test('addon compartment uses Blizzard native renderer and dispatches imported LD
     local nativeCount=#AddonCompartmentFrame.registeredAddons
     module:Reconcile()
     eq(#AddonCompartmentFrame.registeredAddons,nativeCount,'rebuild must not duplicate native menu entries')
-    assert(ns.settingsCategories.addonCompartment,'Addon Compartment must have a Settings category')
+    ns:OpenOptions('addonCompartment')
+    eq(zTweaksOptionsWindow.activeKey,'addonCompartment')
     assert(zTweaksAddonCompartmentToggle and zTweaksAddonCompartmentHideButtons,'global feature toggles should be exposed')
     module.searchBox:SetText('Test Launcher')
     eq(module.includedList.rows[1].record.sourceId,'ldb:Launcher','shared search should filter the Included list')
@@ -1352,13 +1387,16 @@ test('addon compartment ignores numeric FileIDs of stock minimap decoration',fun
 end)
 test('addon compartment configuration is scrollable and native controls are retained',function()
     local module=ns.modules.addonCompartment
-    local viewport=module.optionsViewport
-    assert(viewport and viewport:GetParent()==_G.zTweaksAddonCompartmentOptions,
-        'advanced configuration must live inside a dedicated Settings viewport')
-    assert(viewport.child==module.optionsContent,
-        'scrollframe must own the configuration content rather than overflowing Settings')
+    ns:OpenOptions('addonCompartment')
+    local viewport=zTweaksOptionsWindow.content
+    eq(viewport.child,module.optionsPage,'the shared viewport hosts Addon Compartment')
+    eq(module.optionsContent:GetParent(),module.optionsPage)
     assert(module.optionsContent:GetHeight()>0,
         'content must expose its height for outer scrolling')
+    zTweaksOptionsWindow:SetSize(560,380)
+    local _,_,includedY=module.includedList:GetPoint()
+    local _,_,availableY=module.availableList:GetPoint()
+    assert(availableY<includedY,'entry lists should stack in a narrow window')
     assert(module.optionsStatus:GetWidth()<module.optionsContent:GetWidth(),
         'status text should be width-limited and never write across adjacent controls')
     eq(module.includedList:GetHeight(),184,'both entry lists should have bounded scroll viewports')
@@ -1374,6 +1412,10 @@ test('addon compartment configuration is scrollable and native controls are reta
     eq(module.menuFrame,nil,'native layout must not create its own dropdown')
     eq(AddonCompartmentFrame:IsShown(),true,'Blizzard original counter button must remain')
     local manualName='CustomTrackerMinimapButton'
+    if not _G[manualName] then
+        local button=CreateFrame('Button',manualName,Minimap)
+        button:SetScript('OnClick',function() end)
+    end
     local custom=module:ResolveManual('frame',manualName)
     assert(custom and custom.isActionUsable,
         'explicit manual registration must accept custom frames with Minimap in the name')
@@ -1547,28 +1589,142 @@ test('addon compartment refreshes discoveries when hovering the native counter',
     eq(late:IsShown(),false,'late import automatically hides its original button')
     ns:SetEnabled('addonCompartment',false)
 end)
-test('zTweaks landing page navigates to modules and switches account vs character settings safely',function()
-    assert(ns.settingsCategories and ns.settingsCategories.root,'the landing page should retain its native Settings category')
-    local home=_G.zTweaksOptions
-    assert(home,'the zTweaks landing page should exist')
-    local configButton
-    for _,child in ipairs(home.children) do
-        for _,candidate in ipairs(child.children or {}) do
-            if candidate.text=='Configure' then configButton=candidate;break end
-        end
-        if configButton then break end
+test('zTweaks standalone options build lazily and preserve settings scope',function()
+    eq(optionsAtLogin,nil,'slash commands must not construct the window at login')
+    eq(vendorOptionsAtLogin,nil,'Vendor controls must be built lazily')
+    local home=assert(zTweaksOptions)
+    local launcher=home.children[#home.children]
+    launcher.scripts.OnClick(launcher)
+    local window=assert(zTweaksOptionsWindow)
+    eq(window:GetParent(),UIParent)
+    local drag,resize
+    for _,child in ipairs(window.children) do
+        if child.scripts.OnDragStart then drag=child end
+        if child.scripts.OnMouseDown then resize=child end
     end
-    assert(configButton and configButton:GetScript('OnClick'),'landing page should contain module navigation buttons')
-    configButton:GetScript('OnClick')(configButton)
-    assert(_G.openedCategory,'module navigation should open the existing Blizzard Settings page')
-    local scope=_G.zTweaksSettingsScopeButton
-    assert(scope and scope:GetScript('OnClick'),'scope selector should be on the landing page')
+    drag.scripts.OnDragStart(drag)
+    eq(window.moving,true)
+    window.centerX,window.centerY=1000,550
+    drag.scripts.OnDragStop(drag)
+    eq(zTweaksDB.optionsWindow.x,70)
+    eq(zTweaksDB.optionsWindow.y,30)
+    resize.scripts.OnMouseDown(resize,'LeftButton')
+    eq(window.sizing,'BOTTOMRIGHT')
+    window:SetSize(940,690)
+    resize.scripts.OnMouseUp(resize)
+    eq(zTweaksDB.optionsWindow.width,940)
+    eq(zTweaksDB.optionsWindow.height,690)
+    window:Hide()
+    SlashCmdList.ZTWEAKS('')
+    local point,_,_,x,y=window:GetPoint()
+    eq(point,'CENTER');eq(x,70);eq(y,30)
+    eq(window:GetWidth(),940);eq(window:GetHeight(),690)
+    window:Hide()
+    zTweaksDB.optionsWindow.width,zTweaksDB.optionsWindow.height='invalid',-1
+    zTweaksDB.optionsWindow.x=9999
+    SlashCmdList.ZTWEAKS('')
+    point,_,_,x,y=window:GetPoint()
+    eq(point,'CENTER');eq(x,0);eq(y,0)
+    eq(window.activeKey,'overview')
+    eq(zTweaksVendorRowHeightSlider,nil,'Overview must not construct Vendor controls')
+    eq(window:GetWidth(),780)
+    eq(window:GetHeight(),600)
+    assert(window.sidebar~=window.content)
+    assert(window.pages.overview:GetHeight()>0, 'Welcome should use the scroll layout')
+    eq(UISpecialFrames[#UISpecialFrames],window:GetName())
+
+    SlashCmdList.ZTWEAKS('vendor list')
+    eq(window.activeKey,'vendorList')
+    local slider=assert(zTweaksVendorRowHeightSlider)
+    local settings=ns:GetSettings('vendorList')
+    local oldHeight=settings.rowHeight
+    slider:SetValue(34)
+    eq(settings.rowHeight,34)
+    eq(ns.modules.vendorList.rowHeight,34)
+    slider:SetValue(oldHeight)
+    local function Pick(dropdown,value)
+        dropdown.menuGenerator(dropdown,{
+            CreateRadio=function(_,_,selected,choose,key)
+                if key==value then choose(key);assert(selected(key)) end
+            end,
+        })
+    end
+    Pick(zTweaksVendorReorderAnimation,'slow')
+    Pick(zTweaksVendorTooltipAnchorPoint,'BOTTOMLEFT')
+    Pick(zTweaksVendorTooltipRowPoint,'TOP')
+    eq(settings.reorderAnimation,'slow')
+    eq(settings.tooltipAnchorPoint,'BOTTOMLEFT')
+    eq(settings.tooltipRelativePoint,'TOP')
+    Pick(zTweaksVendorReorderAnimation,'fast')
+    Pick(zTweaksVendorTooltipAnchorPoint,'TOPLEFT')
+    Pick(zTweaksVendorTooltipRowPoint,'TOPRIGHT')
+    local page=window.pages.vendorList
+    local wideHeight=page:GetHeight()
+    window:SetSize(560,380)
+    assert(page:GetHeight()>wideHeight,'settings columns should stack at minimum width')
+    window.content:SetVerticalScroll(80)
+    SlashCmdList.ZTWEAKS('overview')
+    SlashCmdList.ZTWEAKS('vendorlist')
+    eq(window.content:GetVerticalScroll(),80,'returning to a page restores its scroll offset')
+    SlashCmdList.ZTWEAKS('')
+    eq(window:IsShown(),false)
+    SlashCmdList.ZTWEAKS('')
+    eq(window.activeKey,'vendorList')
+    eq(zTweaksVendorRowHeightSlider,slider,'reopening must reuse the controls')
+    eq(zTweaksOptionsWindow,window)
+
+    SlashCmdList.ZTWEAKS('crafting')
+    eq(window.activeKey,'crafting')
+    SlashCmdList.ZTWEAKS('loot')
+    eq(window.activeKey,'lootRolls')
+    SlashCmdList.ZTWEAKS('feed')
+    eq(window.activeKey,'lootFeed')
+    local pages={}
+    for _, width in ipairs({560,780,940}) do
+        window:SetSize(width,width==560 and 380 or 600)
+        for _, key in ipairs({'overview','vendorList','crafting','editModeTweaks','statusBars','cooldownBars',
+            'lootRolls','lootFeed','lootHistory','addonCompartment','worldMapPings','miscTweaks','waylaidCosts'}) do
+            assert(ns:OpenOptions(key))
+            eq(window.activeKey,key)
+            eq(window.content.child,window.pages[key])
+            if pages[key] then eq(window.pages[key],pages[key],'resize and navigation must reuse each page') end
+            pages[key]=window.pages[key]
+            assert(window.pages[key]:GetWidth()<width)
+        end
+    end
+    local vendorNav=window.navigation.vendorList
+    local oldEnabled=ns:GetSettings('vendorList').enabled
+    ns:SetEnabled('vendorList',true)
+    eq(vendorNav.enabledGlow:IsShown(),true)
+    eq(window.navigation.overview.enabledGlow,nil)
+    eq(vendorNav:GetHighlightTexture(),nil)
+    eq(vendorNav.hover.atlas,'common-button-list-small-hover')
+    eq(vendorNav.selected.atlas,'common-button-list-small-selected')
+    vendorNav.scripts.OnEnter(vendorNav)
+    eq(vendorNav.hover:IsShown(),true)
+    ns:SetEnabled('vendorList',false)
+    ns:OpenOptions('vendorList')
+    eq(vendorNav.selected:IsShown(),true)
+    eq(vendorNav.enabledGlow:IsShown(),false)
+    eq(vendorNav.hover:IsShown(),false)
+    vendorNav.scripts.OnLeave(vendorNav)
+    ns:SetEnabled('vendorList',oldEnabled)
+    eq(#settingsCategories,1,'Blizzard Settings should contain only the launcher')
+    eq(openedCategory,nil,'module shortcuts must stay inside the standalone window')
+    local scope=assert(zTweaksSettingsScopeButton)
+    eq(scope:GetParent(),window,'scope control must stay outside the scrolling pages')
     local savedReload=ReloadUI
     local called=0
     ReloadUI=function() called=called+1 end
     local account=ns:GetSettings('addonCompartment')
     eq(ns:IsCharacterSettings(),false,'existing installations must default to account-wide settings')
-    eq(ns:SetCharacterSettings(true),true)
+    local oldCombat=InCombatLockdown
+    InCombatLockdown=function() return true end
+    scope.scripts.OnClick(scope)
+    eq(called,0)
+    eq(ns:IsCharacterSettings(),false)
+    InCombatLockdown=oldCombat
+    scope.scripts.OnClick(scope)
     eq(called,1,'switching scope must request a UI reload')
     eq(ns:IsCharacterSettings(),true)
     local personal=ns:GetSettings('addonCompartment')
@@ -1576,10 +1732,105 @@ test('zTweaks landing page navigates to modules and switches account vs characte
     assert(personal.entryPrefs~=account.entryPrefs,'nested SavedVariables must be deep-copied')
     personal.entryPrefs.__scopeTest={included=false}
     eq(account.entryPrefs.__scopeTest,nil,'character settings must not alter account settings')
-    eq(ns:SetCharacterSettings(false),true)
+    scope.scripts.OnClick(scope)
     eq(called,2)
     eq(ns:GetSettings('addonCompartment'),account,'returning to account scope restores the original account settings')
     ReloadUI=savedReload
+end)
+test('Welcome credits reuse the URL copy dialog',function()
+    ns:OpenOptions('overview')
+    local window=zTweaksOptionsWindow
+    local descriptions={}
+    for _, child in ipairs(window.pages.overview.children) do
+        if child.hyperlinksEnabled then descriptions[#descriptions+1]=child end
+    end
+    eq(#descriptions,4)
+    eq(window.urlDialog,nil)
+    window.content.mouseOver=true
+    for _, index in ipairs({2,3}) do
+        local description=descriptions[index]
+        assert(description.text:find('zTweaksCredit:LootPop',1,true))
+        description.scripts.OnHyperlinkClick(description,'zTweaksCredit:LootPop')
+        local dialog=assert(window.urlDialog)
+        eq(dialog.title:GetText(),'LootPop')
+        eq(dialog.input:GetText(),'https://www.curseforge.com/wow/addons/lootpop')
+        eq(dialog.input.focused,true)
+        dialog.input.scripts.OnEscapePressed(dialog.input)
+        eq(dialog:IsShown(),false)
+        eq(dialog.input.focused,false)
+        eq(window:IsShown(),true)
+    end
+    local dialog=window.urlDialog
+    local links={
+        {1,'GnomishVendorShrinker','https://www.curseforge.com/wow/addons/gnomishvendorshrinker'},
+        {1,'FriendGroups','https://www.curseforge.com/wow/addons/friendgroups'},
+        {2,'XLoot','https://www.curseforge.com/wow/addons/xloot'},
+        {2,'ElvUI','https://tukui.org/elvui'},
+        {2,'BetterGroupLoot','https://www.curseforge.com/wow/addons/bettergrouploot'},
+        {3,'RPGLootFeed','https://www.curseforge.com/wow/addons/rpglootfeed'},
+        {4,'Waylaid_Costs','https://www.curseforge.com/wow/addons/waylaid-costs'},
+    }
+    for _, link in ipairs(links) do
+        local description=descriptions[link[1]]
+        local payload='zTweaksCredit:'..link[2]
+        assert(description.text:find(payload,1,true))
+        description.scripts.OnHyperlinkClick(description,payload)
+        eq(window.urlDialog,dialog)
+        eq(dialog.input:GetText(),link[3])
+    end
+    window:Hide()
+    eq(dialog:IsShown(),false)
+    window.content.mouseOver=false
+end)
+test('standalone sliders and numeric fields commit once, normalize and cancel',function()
+    ns:OpenOptions('vendorList')
+    local settings=ns:GetSettings('vendorList')
+    local window=zTweaksOptionsWindow
+    local slider, edit=zTweaksVendorRowHeightSlider,zTweaksVendorRowHeightSliderValue
+    local oldHeight=settings.rowHeight
+    local originalChanged=v.OnSettingsChanged
+    local changes=0
+    v.OnSettingsChanged=function(self,setting)
+        if setting=='rowHeight' then changes=changes+1 end
+        originalChanged(self,setting)
+    end
+    window.pages.vendorList:Refresh()
+    eq(changes,0,'programmatic refresh must not write settings')
+    edit:SetFocus()
+    eq(UISpecialFrames[#UISpecialFrames],nil,'Escape should go to the focused EditBox')
+    edit:SetText('31.1')
+    eq(settings.rowHeight,oldHeight,'typing must not write settings')
+    edit.scripts.OnEnterPressed(edit)
+    eq(settings.rowHeight,32);eq(slider:GetValue(),32);eq(edit:GetText(),'32');eq(changes,1)
+    eq(UISpecialFrames[#UISpecialFrames],window:GetName())
+    slider.Forward.scripts.OnClick(slider.Forward)
+    eq(settings.rowHeight,34);eq(edit:GetText(),'34');eq(changes,2)
+    edit:SetFocus();edit:SetText('40');edit.scripts.OnEscapePressed(edit)
+    eq(window:IsShown(),true);eq(edit:GetText(),'34');eq(changes,2)
+    edit:SetFocus();edit:SetText('invalid');edit:ClearFocus()
+    eq(edit:GetText(),'34');eq(changes,2)
+    edit:SetFocus();edit:SetText('');edit:ClearFocus()
+    eq(edit:GetText(),'34');eq(changes,2)
+    edit:SetFocus();edit:SetText('90');edit:ClearFocus()
+    eq(settings.rowHeight,40);eq(slider:GetValue(),40);eq(edit:GetText(),'40');eq(changes,3)
+    v.OnSettingsChanged=originalChanged
+    ns:SetSetting('vendorList','rowHeight',oldHeight)
+
+    local colorInput=zTweaksVendorFavoriteHighlightOpacityValue
+    local oldOpacity=settings.favoriteHighlightOpacity
+    colorInput:SetFocus();colorInput:SetText('27.6');colorInput:ClearFocus()
+    eq(settings.favoriteHighlightOpacity,.28)
+    eq(colorInput:GetText(),'28')
+    ns:SetSetting('vendorList','favoriteHighlightOpacity',oldOpacity)
+
+    ns:OpenOptions('lootHistory')
+    local opacity, opacityEdit=zTweaksLootHistoryIdleOpacity,zTweaksLootHistoryIdleOpacityValue
+    local oldFade=ns:GetSettings('lootHistory').fadeWhenIdle
+    ns:SetSetting('lootHistory','fadeWhenIdle',false)
+    eq(opacity:IsEnabled(),false);eq(opacityEdit.keyboardEnabled,false)
+    ns:SetSetting('lootHistory','fadeWhenIdle',true)
+    eq(opacity:IsEnabled(),true);eq(opacityEdit.keyboardEnabled,true)
+    ns:SetSetting('lootHistory','fadeWhenIdle',oldFade)
 end)
 test('status bars normalize XP progress and rested color',function()
     local module=assert(ns.modules.statusBars)
@@ -2588,13 +2839,8 @@ test('fadeSkipsMissingRootsAndPreservesClickScripts',function()
     originalActionClick();eq(clickCount,1,'existing click handlers remain functional')
 end)
 test('editModeTweaksHasItsOwnSettingsSubcategory',function()
-    local parent,category
-    for _,entry in ipairs(settingsCategories) do
-        if entry.name=='zTweaks' then parent=entry end
-        if entry.name=='Edit Mode Tweaks' then category=entry end
-    end
-    assert(parent and category,'Edit Mode Tweaks should appear as its own settings entry')
-    eq(category.parent,parent)
+    ns:OpenOptions('editModeTweaks')
+    eq(zTweaksOptionsWindow.activeKey,'editModeTweaks')
     assert(zTweaksEditModeFPSToggle and zTweaksFadeActionBarsToggle and
         zTweaksFadeMicroMenuToggle and zTweaksFadeBagBarToggle and zTweaksActionBarsOpacitySlider and
         zTweaksMicroMenuOpacitySlider and zTweaksBagBarOpacitySlider,
@@ -2606,6 +2852,7 @@ test('editModeTweaksHasItsOwnSettingsSubcategory',function()
     end
 end)
 test('editModeTweaksControlsUpdateTheirSettings',function()
+    ns:OpenOptions('editModeTweaks')
     local settings=ns:GetSettings('editModeTweaks')
     zTweaksEditModeFPSToggle:SetChecked(false);zTweaksEditModeFPSToggle.scripts.OnClick(zTweaksEditModeFPSToggle)
     eq(settings.fpsInEditMode,false)
@@ -2622,7 +2869,7 @@ test('editModeTweaksControlsUpdateTheirSettings',function()
     eq(MainActionBar:GetAlpha(),.55,'action bar opacity should update its own fade targets')
     eq(MicroMenu:GetAlpha(),.45,'micro menu opacity should update independently')
     eq(BagsBar:GetAlpha(),.25,'bag bar opacity should update independently')
-    eq(zTweaksActionBarsOpacitySliderValue:GetText(),'55%')
+    eq(zTweaksActionBarsOpacitySliderValue:GetText(),'55')
 end)
 test('crafting recipe style uses square uncropped output icons and difficulty colors',function()
     eq(ns:GetSettings('crafting').enabled,true,'crafting recipe styling should default on')
@@ -2762,19 +3009,14 @@ test('incomplete recipe output responses are refreshed when the row initializes'
     recipeIDsToWarm=nil
 end)
 test('crafting settings live in their own subcategory beside Vendor List',function()
-    local parent,vendor,craft
-    for _,category in ipairs(settingsCategories) do
-        if category.name=='zTweaks' then parent=category end
-        if category.name=='Vendor List' then vendor=category end
-        if category.name=='Crafting' then craft=category end
-    end
-    assert(parent and vendor and craft,'expected zTweaks parent and module subcategories')
-    eq(vendor.parent,parent);eq(craft.parent,parent)
-    assert(parent.registered,'the zTweaks parent category should be registered')
+    ns:OpenOptions('crafting')
+    eq(zTweaksOptionsWindow.activeKey,'crafting')
+    assert(ns.settingsCategories.root.registered,'the zTweaks launcher should be registered')
     assert(zTweaksCraftingSquareBorderToggle,'square border mode should have a crafting settings toggle')
     eq(ns:GetSettings('crafting').squareQualityBorder,false,'native quality border should be the default')
 end)
 test('Status Bars options expose radial layout controls without legacy fields',function()
+    ns:OpenOptions('statusBars')
     assert(zTweaksStatusBarsToggle and zTweaksStatusBarThicknessSlider,
         'radial Status Bars controls should be present')
     assert(not zTweaksStatusBarLayoutButton and not zTweaksStatusBarPlayerStatButton, 'the minimap is the only layout')
@@ -2799,6 +3041,9 @@ test('Status Bars options expose radial layout controls without legacy fields',f
     Choose(zTweaksStatusBarStyleButton, 'classic')
     eq(settings.style,'classic')
     local dialog = EditModeSystemSettingsDialog
+    dialog.left,dialog.top=500,850
+    function dialog:GetRight() return self.left+self:GetWidth() end
+    function dialog:GetBottom() return self.top-self:GetHeight() end
     dialog:UpdateDialog(MinimapCluster)
     local popup = assert(zTweaksMinimapStatusBarOptions)
     assert(popup:IsShown() and dialog:IsShown())
@@ -3061,6 +3306,39 @@ test('vendor hover ownership follows the viewport and clears stale rows',functio
     v:Refresh(true)
     first.mouseOver,second.mouseOver,v.scroll.mouseOver=oldFirstMouseOver,oldSecondMouseOver,oldScrollMouseOver
 end)
+test('shared list artwork selects native variants and slices corners consistently',function()
+    local artwork=ns.CardArtwork
+    for _,mapping in ipairs({
+        {33,'small'},{36,'small'},{37,'mid'},{39,'mid'},{44,'mid'},
+        {45,'mid2'},{49,'mid2'},{59,'mid2'},{60,'large'},{69,'large'},
+    }) do
+        eq(artwork.GetVariant(mapping[1]),mapping[2],mapping[1]..'px artwork height')
+    end
+    local host=frame(nil,UIParent);host:SetSize(400,38)
+    local card,mask=artwork.CreateCard(host,0,1,38)
+    local hover=artwork.CreateHover(host,card,.35)
+    local selected=artwork.CreateSelected(host,card)
+    eq(card:GetAtlas(),'common-button-list-mid')
+    eq(mask:GetAtlas(),'common-button-list-mid')
+    eq(hover:GetAtlas(),'common-button-list-mid-hover')
+    eq(selected:GetAtlas(),'common-button-list-mid-selected')
+    for _,region in ipairs({card,mask,hover,selected}) do
+        eq(region.sliceMargins[1],28,'left corner slice stays fixed')
+        eq(region.sliceMargins[3],28,'right corner slice stays fixed')
+        eq(region.sliceMargins[2],0,'horizontal-only slicing leaves top edge unsliced')
+        eq(region.sliceMargins[4],0,'horizontal-only slicing leaves bottom edge unsliced')
+        eq(region.sliceMode,0,'native slices stretch between the corners')
+    end
+    eq(artwork.UpdateVariant(card,mask,hover,selected,45),true)
+    eq(card:GetAtlas(),'common-button-list-mid2')
+    eq(mask:GetAtlas(),'common-button-list-mid2')
+    eq(hover:GetAtlas(),'common-button-list-mid2-hover')
+    eq(selected:GetAtlas(),'common-button-list-mid2-selected')
+    eq(artwork.UpdateVariant(card,mask,hover,selected,49),false,'same size family avoids redundant atlas writes')
+    eq(artwork.UpdateVariant(card,mask,hover,selected,60),true)
+    eq(card:GetAtlas(),'common-button-list-large')
+end)
+
 test('vendor hover highlight covers the row background and resets when rows are reused',function()
     local row=v.rows[1]
     local oldHeight=v.rowHeight
@@ -3072,13 +3350,13 @@ test('vendor hover highlight covers the row background and resets when rows are 
     local highlight=row.BuyAreaHighlight
     local card=row.StatusArtwork
     eq(card:GetParent(),row,'native idle artwork is reused on the real row')
-    eq(card:GetAtlas(),'friends-card-disabled')
+    eq(card:GetAtlas(),'common-button-list-small')
     eq(card.atlasUseSize,false,'native atlas dimensions do not override configurable row sizing')
     eq(card.blendMode,'BLEND')
     near(card:GetAlpha(),1.0,'the dark native card artwork uses full texture opacity')
     eq(card.rotation,0,'the native card art remains horizontal')
     local mask=row.StatusMask
-    eq(mask:GetAtlas(),'friends-card-disabled','the mask uses the angled card atlas')
+    eq(mask:GetAtlas(),'common-button-list-small','the mask uses the matching native list atlas')
     eq(mask.allPoints,card,'the mask follows the inset card bounds')
     eq(card.masks,nil,'the idle atlas supplies its own corner alpha')
     for _,layer in ipairs({row.StatusBackground,row.ItemTint}) do
@@ -3096,9 +3374,9 @@ test('vendor hover highlight covers the row background and resets when rows are 
     eq(highlight:GetParent(),row,'hover highlight is layered with the full row background')
     eq(highlight.drawLayer,'BACKGROUND')
     eq(highlight.drawSubLevel,2,'hover overlay draws above static and animated item tints')
-    eq(highlight:GetAtlas(),'friends-card-selected')
+    eq(highlight:GetAtlas(),'common-button-list-small-hover')
     eq(highlight.atlasUseSize,false,'hover art follows row bounds instead of native dimensions')
-    eq(highlight.blendMode,'ADD')
+    eq(highlight.blendMode,'BLEND')
     near(highlight:GetAlpha(),0.90,'the native golden hover artwork uses the specified opacity')
     eq(highlight.allPoints,card,'idle and hover artwork share identical inset bounds')
     eq(highlight.color,nil,'the obsolete uniform white overlay is removed')
@@ -3118,7 +3396,7 @@ test('vendor hover highlight covers the row background and resets when rows are 
         row.scripts.OnEnter(row)
         eq(highlight:IsShown(),true,label..' uses the same full-row hover overlay')
         eq(row.StatusArtwork,card,label..' reuses its native idle card')
-        eq(highlight:GetAtlas(),'friends-card-selected',label..' uses the native selected card')
+        eq(highlight:GetAtlas(),'common-button-list-small-hover',label..' uses the native hover card')
         local function CheckGradient(texture,multiplier,opacity)
             local direction,bottom,top=table.unpack(texture.gradient)
             eq(direction,'VERTICAL')
@@ -3196,12 +3474,12 @@ test('vendor hover highlight covers the row background and resets when rows are 
     eq(highlight:IsShown(),false,'rebinding a pooled row clears its old hover state')
 
     local proxy=v:CreateRow(#v.rows+1,v.child,true)
-    eq(proxy.StatusArtwork:GetAtlas(),'friends-card-disabled','animation proxies share the row card artwork')
+    eq(proxy.StatusArtwork:GetAtlas(),row.StatusArtwork:GetAtlas(),'animation proxies share the row card artwork')
     eq(proxy.StatusMask:GetAtlas(),mask:GetAtlas(),'proxies use an equivalent mask')
     eq(proxy.StatusMask.allPoints,proxy.StatusArtwork)
     eq(proxy.StatusArtwork.masks,nil,'proxy idle artwork uses its own corner alpha')
     eq(proxy.ItemTint.masks[1],proxy.StatusMask,'proxy tints follow their own card')
-    eq(proxy.BuyAreaHighlight:GetAtlas(),'friends-card-selected','animation proxies share the hover artwork')
+    eq(proxy.BuyAreaHighlight:GetAtlas(),row.BuyAreaHighlight:GetAtlas(),'animation proxies share the hover artwork')
     proxy.mouseOver=true
     v:RenderEntry(proxy,v.visibleEntries[1],1)
     eq(proxy.BuyAreaHighlight:IsShown(),false,'non-interactive animation proxies do not show hover overlays')
@@ -4609,6 +4887,7 @@ test('vendor reorder commits completed rows and retires proxies before global cl
     v:Refresh(true);flush()
 end)
 test('vendor highlight controls update colors and opacity without reordering',function()
+    ns:OpenOptions('vendorList')
     local oldPicker, oldCount = ColorPickerFrame,count
     local oldFavorites = zTweaksCharDB.vendorFavorites
     local oldSelected, oldTracked = v.selectedRecipeReagents,v.trackedRecipeReagents
@@ -4616,10 +4895,10 @@ test('vendor highlight controls update colors and opacity without reordering',fu
     local favoriteColor, favoriteOpacity = settings.favoriteHighlightColor,settings.favoriteHighlightOpacity
     local reagentColor, reagentOpacity = settings.reagentHighlightColor,settings.reagentHighlightOpacity
     local info, picked
-    ColorPickerFrame={
-        SetupColorPickerAndShow=function(_,value) info=value end,
-        GetColorRGB=function() return picked[1],picked[2],picked[3] end,
-    }
+    ColorPickerFrame=frame('ColorPickerFrame',UIParent)
+    ColorPickerFrame:Hide()
+    ColorPickerFrame.SetupColorPickerAndShow=function(self,value) info=value;self:Show() end
+    ColorPickerFrame.GetColorRGB=function() return picked[1],picked[2],picked[3] end
     count=3
     zTweaksCharDB.vendorFavorites={[2]=true,[3]=true}
     v:Refresh(true)
@@ -4635,6 +4914,9 @@ test('vendor highlight controls update colors and opacity without reordering',fu
         info.swatchFunc()
     end
     Pick(zTweaksVendorFavoriteHighlightSwatch,{.1,.2,.3})
+    eq(UISpecialFrames[#UISpecialFrames],nil,'the picker should receive Escape before the settings window')
+    ColorPickerFrame:Hide()
+    eq(UISpecialFrames[#UISpecialFrames],zTweaksOptionsWindow:GetName())
     eq(v.rows[2].ItemTint.gradient[3].r,.1)
     eq(zTweaksVendorFavoriteHighlightSwatch.swatchColor[3],.3)
     eq(v.rows[1].ItemTint.gradient[3].r,.267)
@@ -4644,6 +4926,12 @@ test('vendor highlight controls update colors and opacity without reordering',fu
     eq(v.rows[1].ItemTint.gradient[3].r,.4)
     info.cancelFunc()
     eq(v.rows[1].ItemTint.gradient[3].r,.267)
+    ColorPickerFrame:Hide()
+    Pick(zTweaksVendorReagentHighlightSwatch,{.4,.5,.6})
+    ns:OpenOptions('overview')
+    eq(ColorPickerFrame:IsShown(),false,'navigation must dismiss the owned picker')
+    eq(v.rows[1].ItemTint.gradient[3].r,.267,'navigation must cancel the preview color')
+    ns:OpenOptions('vendorList')
     zTweaksVendorReagentHighlightOpacity:SetValue(0)
     eq(v.rows[1].ItemTint:IsShown(),false)
     eq(v.rows[1].FavoriteStar:IsShown(),true)
@@ -4655,6 +4943,7 @@ test('vendor highlight controls update colors and opacity without reordering',fu
     ns:SetSetting('vendorList','favoriteHighlightOpacity',favoriteOpacity)
     ns:SetSetting('vendorList','reagentHighlightColor',reagentColor)
     ns:SetSetting('vendorList','reagentHighlightOpacity',reagentOpacity)
+    ColorPickerFrame:Hide()
     ColorPickerFrame,count,zTweaksCharDB.vendorFavorites=oldPicker,oldCount,oldFavorites
     v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
     v:Refresh(true)
@@ -4837,20 +5126,29 @@ test('event bursts merge into one vendor cache refresh',function()
     eq(itemReads,reads,'sub-row scrolling should reuse the current row bindings')
 end)
 test('row-height slider controls list density and resizes rows live',function()
+    ns:OpenOptions('vendorList')
     local slider=zTweaksVendorRowHeightSlider
     assert(slider,'Vendor List should expose a row-height slider')
     local minimum,maximum=slider:GetMinMaxValues();eq(minimum,20);eq(maximum,40);eq(slider:GetValueStep(),2)
     eq(ns:GetSettings('vendorList').rowHeight,24);eq(v.rowHeight,24);eq(v.rowPitch,24)
     slider:SetValue(36)
     eq(ns:GetSettings('vendorList').rowHeight,36);eq(v.rowHeight,36);eq(v.rowPitch,38)
+    eq(v.rows[1].StatusArtwork:GetAtlas(),'common-button-list-small','36px rows keep the small native artwork')
     eq(v.iconSize,30);eq(v.rows[1]:GetHeight(),36)
-    eq(v.rows[1].ItemButton:GetWidth(),30);eq(v.rows[1].ItemButton:GetHeight(),30)
+    local displayedIconSize=v.iconSize-2
+    eq(v.rows[1].ItemButton:GetWidth(),displayedIconSize);eq(v.rows[1].ItemButton:GetHeight(),displayedIconSize)
     eq(v.rows[1].ItemButton.scale or 1,1,'resizing rows keeps item button scale at one')
-    near(v.rows[1].ItemButton.IconQuestTexture:GetWidth(),30,'quest overlay follows row-height changes')
+    near(v.rows[1].ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'quest overlay follows row-height changes')
     slider:SetValue(24)
     eq(v.rowHeight,24);eq(v.rowPitch,24);eq(v.iconSize,20)
+    slider:SetValue(40)
+    eq(v.rows[1].StatusArtwork:GetAtlas(),'common-button-list-mid','40px rows switch to mid artwork')
+    eq(v.rows[1].BuyAreaHighlight:GetAtlas(),'common-button-list-mid-hover','state artwork switches with the row')
+    eq(v.rows[1].StatusMask:GetAtlas(),'common-button-list-mid','the semantic mask switches with the row')
+    slider:SetValue(24)
 end)
 test('vendor list exposes independent optional name and currency sizing',function()
+    ns:OpenOptions('vendorList')
     local settings=ns:GetSettings('vendorList')
     local toggle=zTweaksVendorSizeOverrideToggle
     local nameSlider=zTweaksVendorItemTextSizeSlider
@@ -4863,9 +5161,11 @@ test('vendor list exposes independent optional name and currency sizing',functio
     local row=v.rows[1];local prefix=row:GetName()
     eq(select(2,row.Name:GetFont()),12,'native row name size is preserved by default')
     nameSlider:SetValue(16);currencySlider:SetValue(16)
+    eq(settings.itemTextSize,14,'disabled size controls must not write new values')
     eq(select(2,row.Name:GetFont()),12,'size controls do not apply while override is disabled')
     toggle:SetChecked(true);toggle.scripts.OnClick(toggle)
     eq(settings.sizeOverride,true)
+    nameSlider:SetValue(16);currencySlider:SetValue(16)
     eq(select(2,row.Name:GetFont()),16,'item-name slider applies independently')
     local goldText=_G[prefix..'MoneyFrameGoldButtonText']
     local goldIcon=_G[prefix..'MoneyFrameGoldButton']:GetNormalTexture()
@@ -5140,6 +5440,8 @@ test('small vendors clamp stale scrolling and hide unused rows',function()
     count=0;event('MERCHANT_UPDATE');flush();eq(v.rows[1]:IsShown(),false)
 end)
 test('crafting options toggle recipe styling and restore original row art',function()
+    ns:OpenOptions('crafting')
+    ns:OpenOptions('crafting')
     zTweaksCraftingToggle:SetChecked(false)
     zTweaksCraftingToggle.scripts.OnClick(zTweaksCraftingToggle)
     eq(ns:GetSettings('crafting').enabled,false)
@@ -5150,6 +5452,8 @@ test('crafting options toggle recipe styling and restore original row art',funct
     eq(ns:GetSettings('crafting').enabled,true)
 end)
 test('solid square quality border is an optional crafting style',function()
+    ns:OpenOptions('crafting')
+    ns:OpenOptions('crafting')
     local data={recipeInfo={recipeID=503,learned=true,canSkillUp=true,relativeDifficulty=Enum.TradeskillRelativeDifficulty.Optimal}}
     recipeRow.elementData={data=data}
     local node={GetData=function() return data end}
@@ -5166,6 +5470,7 @@ test('solid square quality border is an optional crafting style',function()
     eq(recipeRow._ztCraftNativeQualityBorder:IsShown(),true)
 end)
 test('crafting vendor indicators follow the recipe and merchant without buying',function()
+    ns:OpenOptions('crafting')
     local oldTexture, oldErrors = C_Texture, UIErrorsFrame
     local oldCraftProfit = CraftProfit
     local oldBasic, oldRecipeInfo = Enum.CraftingReagentType, C_TradeSkillUI.GetRecipeInfo

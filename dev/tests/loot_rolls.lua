@@ -29,9 +29,11 @@ return function(ns, test, eq, event, flush, frame, lib)
         local oldOpen = Settings.OpenToCategory
         Settings.OpenToCategory = function(id) category = id end
         SlashCmdList.ZTWEAKS('')
-        eq(category, ns.settingsCategories.root:GetID())
+        assert(zTweaksOptionsWindow:IsShown())
+        eq(category,nil,'/zt must not open Blizzard Settings')
         SlashCmdList.ZTWEAKS('loot')
-        eq(category, ns.settingsCategories.lootRolls:GetID())
+        eq(zTweaksOptionsWindow.activeKey, 'lootRolls')
+        eq(category,nil)
         Settings.OpenToCategory = oldOpen
     end)
 

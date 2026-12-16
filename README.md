@@ -29,8 +29,8 @@ Detailed descriptions of the modules follow.
 
 ## Vendor List View
 
-Enabled by default. Open `/ztweaks` or Settings → AddOns → zTweaks → Vendor List
-to change the list layout. Search and all item filters are available directly
+Enabled by default. Use `/zt vendor list` or select Vendor List after opening zTweaks Settings
+to open its options. Search and all item filters are available directly
 in the vendor window's Filter dropdown, including expandable equipment-slot filters.
 
 Hover a sale item and click the star on its icon to save it as a favorite.
@@ -273,7 +273,8 @@ window's Create button to hide or show CraftProfit's summary panel.
   two-style feed for item, gold, currency, Honor and reputation gains, with
   pooled rows, quality filtering and an Edit Mode mover; no LootPop or
   RPGLootFeed dependency.
-- `Options.lua`: native Blizzard module subcategories and `/ztweaks` / `/zt`.
+- `OptionsWindow.lua` and `Modules/VendorListOptions.lua`: standalone settings window and Vendor List page.
+- `Options.lua`: Blizzard Settings launcher, module page registration and slash command routing.
 - `zTweaks_Camelot.toc`: game manifest for WoW Forever.
 - `Media/`: textures used by the addon.
 - `dev/`: development tools and documentation; excluded from packaged releases.
@@ -283,7 +284,8 @@ and initialization registered through the addon namespace.
 
 ## Commands
 
-Use `/zt` or `/ztweaks` to open settings. `/zt loot` opens Loot Rolls settings,
+Use `/zt` or `/ztweaks` to toggle the movable settings window. Use
+`/zt vendor list` to go directly to Vendor List. The sidebar opens every module inside the same window. `/zt loot` opens Loot Rolls settings,
 `/zt feed` opens Loot Feed settings, and `/lh` or `/zt history` opens the Loot
 Log. Loot Roll and Loot Feed previews are available from their settings and
 Edit Mode controls.

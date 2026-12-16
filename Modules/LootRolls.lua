@@ -1341,8 +1341,7 @@ function Rolls:SetupEditMode()
     if lib.AddFrameSettingsButtons then
         lib:AddFrameSettingsButtons(anchor, {{text = 'Open Loot Rolls Settings', click = function()
             if EditModeManagerFrame and EditModeManagerFrame:IsShown() then EditModeManagerFrame:Hide() end
-            local category = ns.settingsCategories and ns.settingsCategories.lootRolls
-            if category then Settings.OpenToCategory(category:GetID()) end
+            ns:OpenOptions('lootRolls')
         end}})
     end
     lib:RegisterCallback('layout', function(layout) self:Place(layout) end)

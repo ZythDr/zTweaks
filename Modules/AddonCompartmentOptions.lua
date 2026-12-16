@@ -1,43 +1,28 @@
 local _, ns = ...
 local Module = ns.AddonCompartment
 
-local function MakeButton(parent, label, width, callback)
-    local button = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
-    button:SetSize(width or 92, 24)
-    button:SetText(label)
-    button:SetScript('OnClick', callback)
-    return button
-end
-
 local function At(frame, x, y)
     frame:ClearAllPoints()
     frame:SetPoint('TOPLEFT', x, y)
 end
 
-function Module:CreateOptions(panel)
+function Module:CreateOptions(panel, layout)
     if self.optionsBuilt then return end
     self.optionsBuilt = true
+    local UI = ns.OptionsUI
 
-    -- Blizzard Settings supplies a viewport, not an infinitely tall canvas.
-    -- Keep the module toggles in Options.lua at the top, and scroll just the
-    -- more complicated configuration instead of letting children escape.
-    local viewport = CreateFrame('ScrollFrame', 'zTweaksAddonCompartmentOptionsViewport', panel, 'UIPanelScrollFrameTemplate')
-    viewport:SetPoint('TOPLEFT', panel, 'TOPLEFT', 8, -168)
-    viewport:SetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -30, 16)
-    local content = CreateFrame('Frame', nil, viewport)
-    content:SetSize(740, 612)
-    viewport:SetScrollChild(content)
-    self.optionsViewport = viewport
+    local content = CreateFrame('Frame', nil, panel)
     self.optionsContent = content
+    self.optionsPage = panel
 
-    local refresh = MakeButton(content, 'Refresh discovery', 140, function()
+    local refresh = UI.CreateButton(content, nil, 'Refresh discovery', 140, function()
         if self.active then self:RefreshDiscovery(true) end
         self:RefreshOptions()
     end)
     At(refresh, 16, -4)
     self.refreshButton = refresh
 
-    local status = content:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
+    local status = content:CreateFontString(nil, 'ARTWORK', UI.noteFont)
     At(status, 16, -37)
     status:SetWidth(700)
     status:SetHeight(40)
@@ -46,18 +31,18 @@ function Module:CreateOptions(panel)
     status:SetWordWrap(true)
     self.optionsStatus = status
 
-    local search = CreateFrame('EditBox', nil, content, 'InputBoxTemplate')
+    local search = UI.CreateEditBox(content, nil, 380)
+    panel:TrackEditor(search)
+    search:SetScript('OnEscapePressed', function(box) box:ClearFocus() end)
     At(search, 18, -86)
-    search:SetSize(380, 24)
-    search:SetAutoFocus(false)
     search:SetText('')
     search:SetScript('OnTextChanged', function() self:RefreshOptions() end)
     self.searchBox = search
 
-    local includedTitle = content:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
+    local includedTitle = content:CreateFontString(nil, 'ARTWORK', UI.labelFont)
     At(includedTitle, 16, -124)
     includedTitle:SetText('Included')
-    local availableTitle = content:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
+    local availableTitle = content:CreateFontString(nil, 'ARTWORK', UI.labelFont)
     availableTitle:SetText('Not in compartment')
     self.availableTitle = availableTitle
 
@@ -90,29 +75,29 @@ function Module:CreateOptions(panel)
     self.availableList = MakeList('zTweaksAddonCompartmentAvailableList')
     At(self.includedList, 16, -145)
 
-    self.transferOut = MakeButton(content, 'Make available >', 136, function()
+    self.transferOut = UI.CreateButton(content, nil, 'Make available >', 136, function()
         if self.selectedIncluded then
             self:SetEntryPreference(self.selectedIncluded.sourceId, 'included', false)
             self:RefreshOptions()
         end
     end)
     At(self.transferOut, 16, -342)
-    self.moveUp = MakeButton(content, 'Up', 54, function()
+    self.moveUp = UI.CreateButton(content, nil, 'Up', 54, function()
         if self.selectedIncluded then self:MoveEntry(self.selectedIncluded.sourceId, -1); self:RefreshOptions() end
     end)
     At(self.moveUp, 162, -342)
-    self.moveDown = MakeButton(content, 'Down', 64, function()
+    self.moveDown = UI.CreateButton(content, nil, 'Down', 64, function()
         if self.selectedIncluded then self:MoveEntry(self.selectedIncluded.sourceId, 1); self:RefreshOptions() end
     end)
     At(self.moveDown, 223, -342)
-    self.transferIn = MakeButton(content, '< Include', 108, function()
+    self.transferIn = UI.CreateButton(content, nil, '< Include', 108, function()
         if self.selectedAvailable then
             self:SetEntryPreference(self.selectedAvailable.sourceId, 'included', true)
             self:RefreshOptions()
         end
     end)
 
-    local detail = content:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
+    local detail = content:CreateFontString(nil, 'ARTWORK', UI.noteFont)
     At(detail, 16, -382)
     detail:SetWidth(700)
     detail:SetHeight(50)
@@ -121,10 +106,10 @@ function Module:CreateOptions(panel)
     detail:SetWordWrap(true)
     self.detailText = detail
 
-    local customLabel = CreateFrame('EditBox', nil, content, 'InputBoxTemplate')
+    local customLabel = UI.CreateEditBox(content, nil, 200)
+    panel:TrackEditor(customLabel)
+    customLabel:SetScript('OnEscapePressed', function(box) box:ClearFocus() end)
     At(customLabel, 18, -446)
-    customLabel:SetSize(200, 22)
-    customLabel:SetAutoFocus(false)
     customLabel:SetText('')
     customLabel:SetScript('OnEnterPressed', function(box)
         if self.selectedRecord then
@@ -135,9 +120,8 @@ function Module:CreateOptions(panel)
     end)
     self.customLabelBox = customLabel
 
-    local keep = CreateFrame('CheckButton', nil, content, 'InterfaceOptionsCheckButtonTemplate')
+    local keep = UI.CreateCheckbox(content, nil, 'Show original minimap button')
     At(keep, 228, -444)
-    keep.Text:SetText('Show original minimap button')
     keep:SetScript('OnClick', function(button)
         if self.selectedRecord then
             self:SetEntryPreference(self.selectedRecord.sourceId, 'minimapButtonVisible', button:GetChecked() == true)
@@ -145,34 +129,27 @@ function Module:CreateOptions(panel)
         end
     end)
     self.keepButtonCheck = keep
-    local useDefault = MakeButton(content, 'Default', 72, function()
+    local useDefault = UI.CreateButton(content, nil, 'Default', 72, function()
         if self.selectedRecord then
             self:SetEntryPreference(self.selectedRecord.sourceId, 'minimapButtonVisible', nil)
             self:RefreshOptions()
         end
     end)
     At(useDefault, 555, -444)
-    useDefault:SetScript('OnEnter', function(button)
-        if GameTooltip then
-            GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
-            GameTooltip:SetText('Use global minimap button visibility')
-            GameTooltip:AddLine('Returns this entry to the Hide imported original minimap buttons default.', 1, 1, 1, true)
-            GameTooltip:Show()
-        end
-    end)
-    useDefault:SetScript('OnLeave', function() if GameTooltip then GameTooltip:Hide() end end)
+    UI.Tooltip(useDefault, 'Use global minimap button visibility',
+        'Returns this entry to the Hide imported original minimap buttons default.')
     self.minimapVisibilityDefaultButton = useDefault
-    self.resetButton = MakeButton(content, 'Reset entry', 100, function()
+    self.resetButton = UI.CreateButton(content, nil, 'Reset entry', 100, function()
         if self.selectedRecord then self:ResetEntry(self.selectedRecord.sourceId); self:RefreshOptions() end
     end)
     At(self.resetButton, 16, -481)
 
-    local mergeID = CreateFrame('EditBox', nil, content, 'InputBoxTemplate')
+    local mergeID = UI.CreateEditBox(content, nil, 240)
+    panel:TrackEditor(mergeID)
+    mergeID:SetScript('OnEscapePressed', function(box) box:ClearFocus() end)
     At(mergeID, 126, -482)
-    mergeID:SetSize(240, 22)
-    mergeID:SetAutoFocus(false)
     self.mergeIDBox = mergeID
-    self.mergeButton = MakeButton(content, 'Merge with ID', 116, function()
+    self.mergeButton = UI.CreateButton(content, nil, 'Merge with ID', 116, function()
         if not self.selectedRecord then return end
         local other = mergeID:GetText()
         if not other or other == '' then return end
@@ -183,7 +160,7 @@ function Module:CreateOptions(panel)
         end
     end)
 
-    self.actionChoice = MakeButton(content, 'Alternate action', 130, function()
+    self.actionChoice = UI.CreateButton(content, nil, 'Alternate action', 130, function()
         local record = self.selectedRecord
         if not record or not record.alternateActions then return end
         local ids = {}
@@ -198,22 +175,21 @@ function Module:CreateOptions(panel)
         self:RefreshOptions()
     end)
 
-    local manualTitle = content:CreateFontString(nil, 'ARTWORK', 'GameFontNormal')
-    At(manualTitle, 16, -531)
-    manualTitle:SetText('Advanced manual registration')
+    local manualTitle = UI.Section(content, 'Advanced manual registration')
+    manualTitle:SetHeight(22)
     self.manualKind = 'auto'
-    self.manualKindButton = MakeButton(content, 'Type: AUTO', 108, function()
+    self.manualKindButton = UI.CreateButton(content, nil, 'Type: AUTO', 108, function()
         local nextKind = {auto = 'frame', frame = 'ldb', ldb = 'auto'}
         self.manualKind = nextKind[self.manualKind]
         self.manualKindButton:SetText('Type: ' .. self.manualKind:upper())
     end)
     At(self.manualKindButton, 16, -553)
-    local manualName = CreateFrame('EditBox', nil, content, 'InputBoxTemplate')
+    local manualName = UI.CreateEditBox(content, nil, 248)
+    panel:TrackEditor(manualName)
+    manualName:SetScript('OnEscapePressed', function(box) box:ClearFocus() end)
     At(manualName, 132, -553)
-    manualName:SetSize(248, 22)
-    manualName:SetAutoFocus(false)
     self.manualNameBox = manualName
-    self.manualAddButton = MakeButton(content, 'Add', 58, function()
+    self.manualAddButton = UI.CreateButton(content, nil, 'Add', 58, function()
         local name = manualName:GetText()
         if name and name ~= '' then
             local record, err = self:ResolveManual(self.manualKind, name)
@@ -222,44 +198,82 @@ function Module:CreateOptions(panel)
             elseif record.pending then self.optionsStatus:SetText(record.status) end
         end
     end)
-    self.manualRemoveButton = MakeButton(content, 'Remove', 76, function()
+    self.manualRemoveButton = UI.CreateButton(content, nil, 'Remove', 76, function()
         local name = manualName:GetText()
         if name and name ~= '' then self:RemoveManual(self.manualKind, name); self:RefreshOptions() end
     end)
 
-    local function Relayout(_, width)
-        -- No fixed 790px-wide child layout: stay inside the Settings panel.
-        local available = math.max(560, width - 23)
-        content:SetWidth(available)
-        local column = math.floor((available - 72) / 2)
-        local right = 16 + column + 36
+    local function Relayout(width)
+        local wide = width >= 580
+        local column = wide and math.floor((width - 72) / 2) or width - 49
+        local right = wide and 16 + column + 36 or 16
+        local extra = wide and 0 or 244
         self.includedList:SetWidth(column)
         self.availableList:SetWidth(column)
         self.includedList.content:SetWidth(column - 24)
         self.availableList.content:SetWidth(column - 24)
-        At(self.availableList, right, -145)
-        At(self.availableTitle, right, -124)
-        At(self.transferIn, right, -342)
-        status:SetWidth(available - 36)
-        detail:SetWidth(available - 36)
-        search:SetWidth(math.min(430, available - 40))
-        At(self.mergeButton, 374, -481)
-        At(self.actionChoice, 500, -481)
-        At(self.manualAddButton, 393, -553)
-        At(self.manualRemoveButton, 459, -553)
-        At(self.minimapVisibilityDefaultButton, math.min(555, available - 90), -444)
+        local headerExtra = wide and 0 or 20
+        At(search, 18, -86 - headerExtra)
+        At(includedTitle, 16, -124 - headerExtra)
+        At(self.includedList, 16, -145 - headerExtra)
+        At(self.availableList, right, -145 - extra - headerExtra)
+        At(self.availableTitle, right, -124 - extra - headerExtra)
+        At(self.transferIn, right, -342 - extra - headerExtra)
+        self.transferOut:SetWidth(wide and 136 or 108)
+        self.moveUp:SetWidth(wide and 54 or 46)
+        self.moveDown:SetWidth(wide and 64 or 54)
+        At(self.transferOut, 16, -342 - headerExtra)
+        At(self.moveUp, wide and 162 or 128, -342 - headerExtra)
+        At(self.moveDown, wide and 223 or 178, -342 - headerExtra)
+
+        status:SetWidth(width - 32)
+        status:SetHeight(40 + headerExtra)
+        search:SetWidth(math.min(430, width - 36))
+        local detailY = -382 - extra - headerExtra
+        At(detail, 16, detailY)
+        detail:SetWidth(width - 32)
+
+        detail:SetHeight(wide and 50 or 72)
+        local entryY = detailY - (wide and 64 or 80)
+        At(customLabel, 18, entryY)
+        At(keep, wide and 228 or 14, wide and entryY + 2 or entryY - 30)
+        At(useDefault, wide and math.min(555, width - 88) or 16, wide and entryY + 2 or entryY - 58)
+        local actionY = entryY - (wide and 35 or 91)
+        At(self.resetButton, 16, actionY)
+        At(self.actionChoice, wide and 122 or 124, actionY)
+
+        local mergeY = actionY - 32
+        mergeID:SetWidth(math.min(240, width - 152))
+        At(mergeID, 18, mergeY)
+        self.mergeButton:ClearAllPoints()
+        self.mergeButton:SetPoint('LEFT', mergeID, 'RIGHT', 8, 0)
+        local manualY = mergeY - 54
+        manualTitle:SetWidth(width - 32)
+        At(manualTitle, 16, manualY + 28)
+        At(self.manualKindButton, 16, manualY)
+        At(manualName, 132, manualY)
+        manualName:SetWidth(math.min(248, width - (wide and 296 or 150)))
+        if wide then
+            self.manualAddButton:ClearAllPoints()
+            self.manualAddButton:SetPoint('LEFT', manualName, 'RIGHT', 8, 0)
+            self.manualRemoveButton:ClearAllPoints()
+            self.manualRemoveButton:SetPoint('LEFT', self.manualAddButton, 'RIGHT', 8, 0)
+        else
+            At(self.manualAddButton, 16, manualY - 32)
+            At(self.manualRemoveButton, 82, manualY - 32)
+        end
         for _, list in ipairs({self.includedList, self.availableList}) do
             for _, row in ipairs(list.rows) do row:SetWidth(column - 27) end
+            list:UpdateScrollChildRect()
         end
+        return -manualY + (wide and 32 or 64)
     end
-    viewport:SetScript('OnSizeChanged', Relayout)
-    Relayout(viewport, viewport:GetWidth())
+    layout:Add(content, Relayout)
     panel:HookScript('OnShow', function() self:RefreshOptions() end)
-    self:RefreshOptions()
 end
 
 function Module:RefreshOptions()
-    if not self.optionsBuilt then return end
+    if not (self.optionsPage and self.optionsPage:IsVisible()) then return end
     self:Reconcile()
     local capability = self.capability or self:GetCapabilityStatus()
     local line = capability.blizzard

@@ -427,7 +427,7 @@ end
 function editModeLib:IsInEditMode() return self.editing end
 function editModeLib:GetActiveLayoutName() return self.currentLayout end
 ns.LibEditMode=editModeLib
-load('Modules/VendorFilters.lua');load('Modules/VendorList.lua');load('Modules/Crafting.lua');loadOptional('Modules/EditModeTweaks.lua');loadOptional('Modules/StatusBars.lua');loadOptional('Modules/AddonCompartment.lua');loadOptional('Modules/AddonCompartmentOptions.lua');load('Options.lua')
+load('CardArtwork.lua');load('Modules/VendorFilters.lua');load('Modules/VendorList.lua');load('Modules/Crafting.lua');loadOptional('Modules/EditModeTweaks.lua');loadOptional('Modules/StatusBars.lua');loadOptional('Modules/AddonCompartment.lua');loadOptional('Modules/AddonCompartmentOptions.lua');load('Options.lua')
 local function event(e,...)
     for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end
 end
