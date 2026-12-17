@@ -1,15 +1,20 @@
 local _, ns = ...
 local Artwork = ns.CardArtwork
-local VendorList = {rows = {}, entries = {}, visibleEntries = {}, active = false, rowHeight = 24}
+local VendorList = {rows = {}, entries = {}, visibleEntries = {}, active = false, rowHeight = 24,
+    questItemIDs = {}, questObjectiveItemIDs = {}, questObjectiveNames = {}}
 local slotDefaults = {}
 for _, option in ipairs(ns.VendorFilters.slotOptions) do slotDefaults[option.key] = true end
 ns:RegisterModule('vendorList', VendorList, {
     enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false, favoritesOnly = false,
     prioritizeFavorites = true, prioritizeTrackedReagents = true, prioritizeSelectedReagents = true,
+    prioritizeQuestItems = true,
     reorderAnimation = 'fast',
     tooltipAnchorPoint = 'TOPLEFT', tooltipRelativePoint = 'TOPRIGHT',
+    questHighlightStyle = 'both', questIconGlowOpacity = 0.85,
     favoriteHighlightColor = {0.84, 0.65, 0.24}, favoriteHighlightOpacity = 0.12,
     reagentHighlightColor = {0.267, 0.624, 0.608}, reagentHighlightOpacity = 0.20,
+    knownHighlightColor = {96 / 255, 184 / 255, 90 / 255}, knownHighlightOpacity = 0.25,
+    questHighlightColor = {232 / 255, 212 / 255, 64 / 255}, questHighlightOpacity = 0.25,
     unusableHighlightColor = {1, 60 / 255, 53 / 255}, unusableHighlightOpacity = 0.24,
     soldOutHighlightColor = {0.38, 0.38, 0.38}, soldOutHighlightOpacity = 0.20,
     alternateHighlightColor = {0.15, 0.15, 0.15}, alternateHighlightOpacity = 0.13,
@@ -20,26 +25,34 @@ ns:RegisterModule('vendorList', VendorList, {
 })
 local updateEvents = {'MERCHANT_UPDATE', 'MERCHANT_FILTER_ITEM_UPDATE', 'PLAYER_MONEY',
     'BAG_UPDATE_DELAYED', 'CURRENCY_DISPLAY_UPDATE', 'GET_ITEM_INFO_RECEIVED'}
+local knownItemEvents = {'SPELLS_CHANGED', 'NEW_RECIPE_LEARNED', 'LEARNED_SPELL_IN_TAB'}
 local QUANTITY_BUTTON_WIDTH = 14
-local ITEM_ICON_LEFT_INSET = 3
+local ITEM_ICON_LEFT_INSET = 5
+local ROW_LEFT_EXTENSION = 2
+local VENDOR_ICON_BORDER_ATLAS = 'UI-Character-Info-StatTab'
+local VENDOR_QUEST_ICON_GLOW_ATLAS = 'UI-Character-Info-StatTab-Selected'
+-- Verified from the installed Forever AtlasViewer dump (build 71091): both are 42x42.
+local VENDOR_ICON_ATLAS_SIZE = 42
 local ITEM_TOOLTIP_GAP = 5
 local ITEM_TOOLTIP_SCREEN_INSET = 4
 local ROW_GRADIENT_BOTTOM_MULTIPLIER = 0.65
-local ROW_HOVER_ALPHA = 0.90
+local ROW_HOVER_ALPHA = 0.48
 local ROW_ARTWORK_INSET_X = 0
-local ROW_ARTWORK_INSET_Y = 1
-local ROW_ICON_SIZE_REDUCTION = 2
-local ROW_ICON_TEXCOORD_INSET = 0.015625
+local ROW_ARTWORK_INSET_Y = 0
+local ROW_ICON_SIZE_REDUCTION = 7
+local ROW_ICON_VERTICAL_OFFSET = 0
+local ROW_ICON_VIEWPORT_INSET = 2
+local ROW_ICON_TEXCOORD_INSET = 0.08
 local TOOLTIP_ANCHOR_POINTS = {
     TOPLEFT = true, TOP = true, TOPRIGHT = true,
     LEFT = true, CENTER = true, RIGHT = true,
     BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
 }
-local ITEM_BUTTON_ART_REGIONS = {
-    'Icon', 'IconBorder', 'IconQuestTexture', 'Count', 'Stock', 'Cooldown',
+local ITEM_BUTTON_FUNCTIONAL_ART_REGIONS = {
+    'IconQuestTexture', 'Count', 'Stock', 'Cooldown',
     'Flash', 'NewItemTexture', 'IconOverlay',
 }
-local ITEM_BUTTON_ART_TEXTURE_GETTERS = {'GetNormalTexture', 'GetPushedTexture', 'GetHighlightTexture'}
+local ITEM_BUTTON_STATE_TEXTURE_GETTERS = {'GetNormalTexture', 'GetPushedTexture', 'GetHighlightTexture'}
 local FAVORITE_STAR_WIDTH, FAVORITE_STAR_HEIGHT = 15, 14.25
 local FAVORITE_STAR_ATLAS, UNFAVORITED_STAR_ATLAS = 'tradeskills-star', 'tradeskills-star-off'
 local FAVORITE_STAR_HIT_INSET = 1
@@ -67,8 +80,12 @@ local SCROLLBAR_WIDTH, SCROLLBAR_OFFSET = 8, 1
 local MERCHANT_LIST_BOTTOM, BUYBACK_LIST_BOTTOM = 86, 34
 local unpackValues = unpack or table.unpack
 local currentVendorItems
+local questLookupPending
+local knownRefreshPending
+local IsItemID
 local watchedCraftProfit, providerUpdatePending
 local VENDOR_UPDATED_EVENT = 'zTweaks.VendorList.Updated'
+local QuestItems = ns.QuestItems
 local PRIORITY_OPTIONS = {
     {key = 'prioritizeSelectedReagents', label = 'Selected recipe reagents first',
         description = 'Prioritize reagents for the selected profession recipe.'},
@@ -82,7 +99,80 @@ local professionEvents = {
     'TRADE_SKILL_DATA_SOURCE_CHANGED', 'TRADE_SKILL_DETAILS_UPDATE',
 }
 
-local function IsItemID(value)
+local function SameSet(left, right)
+    for key in pairs(left or {}) do if not (right and right[key]) then return false end end
+    for key in pairs(right or {}) do if not (left and left[key]) then return false end end
+    return true
+end
+
+function VendorList:UpdateQuestItemLookup()
+    self.questObjectiveItemIDs, self.questObjectiveNames = QuestItems:GetVendorRequirements()
+    local itemIDs = {}
+    for itemID in pairs(self.questObjectiveItemIDs or {}) do
+        if currentVendorItems and currentVendorItems[itemID] then itemIDs[itemID] = true end
+    end
+    local objectiveNames = self.questObjectiveNames
+    if objectiveNames and next(objectiveNames) then
+        local namesToIDs, ambiguous = {}, {}
+        for itemID, offer in pairs(currentVendorItems or {}) do
+            local name = QuestItems:NormalizeName(offer.name)
+            if name then
+                if namesToIDs[name] and namesToIDs[name] ~= itemID then ambiguous[name] = true
+                else namesToIDs[name] = itemID end
+            end
+        end
+        for name in pairs(objectiveNames) do
+            local itemID = not ambiguous[name] and namesToIDs[name]
+            if itemID then itemIDs[itemID] = true end
+        end
+    end
+    local changed = not SameSet(self.questItemIDs, itemIDs)
+    self.questItemIDs = itemIDs
+    return changed
+end
+
+function VendorList:QueueQuestLookup()
+    if questLookupPending then return end
+    local ticket = {}
+    questLookupPending = ticket
+    C_Timer.After(0, function()
+        if questLookupPending ~= ticket then return end
+        questLookupPending = nil
+        local changed = self:UpdateQuestItemLookup()
+        if changed and self.active and MerchantFrame and MerchantFrame:IsShown() then
+            self:QueueRefresh(false, false)
+        end
+    end)
+end
+
+QuestItems:RegisterConsumer('vendorList', function(_, _, changes)
+    if VendorList.active and changes and (changes.vendorItems or changes.provider) then
+        VendorList:QueueQuestLookup()
+    end
+end)
+
+function VendorList:QueueKnownRefresh(itemID)
+    if ns.VendorFilters then ns.VendorFilters:InvalidateKnownItems(itemID == true and nil or itemID) end
+    if not self.active then return end
+    if knownRefreshPending then return end
+    local ticket = {}
+    knownRefreshPending = ticket
+    C_Timer.After(0, function()
+        if knownRefreshPending ~= ticket then return end
+        knownRefreshPending = nil
+        local changed = self:RefreshKnownItemStates()
+        if ns.VendorFilters then ns.VendorFilters:QueueKnownScans(self.entries) end
+        if changed and self.active and MerchantFrame and MerchantFrame:IsShown() then
+            self:QueueRefresh(false, false)
+        end
+    end)
+end
+
+function VendorList:IsKnownRecipeItem(itemID)
+    return ns.VendorFilters and ns.VendorFilters:GetKnownItemState(itemID) == true or false
+end
+
+IsItemID = function(value)
     return type(value) == 'number' and value > 0 and value % 1 == 0
 end
 
@@ -679,21 +769,31 @@ local function CaptureButtonRegionLayout(region)
     return layout
 end
 
-local function CaptureItemButtonNode(node, artwork, seen, root)
+local function GetVendorIconRegion(button)
+    if not button then return nil end
+    local icon = button.icon or button.Icon
+    if not icon and button.GetName then
+        local name = button:GetName()
+        if name then icon = _G[name .. 'IconTexture'] end
+    end
+    return icon
+end
+
+local function CaptureItemButtonNode(node, artwork, seen, root, ignored)
     if not node or seen[node] then return end
     seen[node] = true
-    if not root then artwork[node] = CaptureButtonRegionLayout(node) end
+    if not root and not ignored[node] then artwork[node] = CaptureButtonRegionLayout(node) end
     if node.GetRegions then
         for _, region in ipairs({node:GetRegions()}) do
             if region and not seen[region] then
                 seen[region] = true
-                artwork[region] = CaptureButtonRegionLayout(region)
+                if not ignored[region] then artwork[region] = CaptureButtonRegionLayout(region) end
             end
         end
     end
     if node.GetChildren then
         for _, child in ipairs({node:GetChildren()}) do
-            CaptureItemButtonNode(child, artwork, seen, false)
+            CaptureItemButtonNode(child, artwork, seen, false, ignored)
         end
     end
 end
@@ -701,21 +801,25 @@ end
 local function CaptureItemButtonArtwork(row)
     if row.itemButtonArtwork then return end
     local button, artwork, seen = row.ItemButton, {}, {}
-    CaptureItemButtonNode(button, artwork, seen, true)
-    -- Keep named-region fallbacks for client templates that expose artwork as
-    -- fields but omit it from GetRegions/GetChildren enumeration.
-    for _, key in ipairs(ITEM_BUTTON_ART_REGIONS) do
+    local ignored = {}
+    local icon = GetVendorIconRegion(button)
+    if icon then ignored[icon] = true end
+    if button.IconBorder then ignored[button.IconBorder] = true end
+    if button.Mask then ignored[button.Mask] = true end
+    for _, getter in ipairs(ITEM_BUTTON_STATE_TEXTURE_GETTERS) do
+        local getTexture = button[getter]
+        local texture = getTexture and getTexture(button)
+        if texture then ignored[texture] = true end
+    end
+    CaptureItemButtonNode(button, artwork, seen, true, ignored)
+    -- Keep functional-overlay fallbacks for templates that omit named regions
+    -- from GetRegions/GetChildren. Icon, quality border and state art are laid
+    -- out or replaced explicitly below.
+    for _, key in ipairs(ITEM_BUTTON_FUNCTIONAL_ART_REGIONS) do
         local region = button[key]
         if region and not seen[region] then
             seen[region] = true
-            artwork[region] = CaptureButtonRegionLayout(region)
-        end
-    end
-    for _, getter in ipairs(ITEM_BUTTON_ART_TEXTURE_GETTERS) do
-        if button[getter] then
-            local region = button[getter](button)
-            if region and not seen[region] then
-                seen[region] = true
+            if not ignored[region] then
                 artwork[region] = CaptureButtonRegionLayout(region)
             end
         end
@@ -742,6 +846,134 @@ local function ScaleItemButtonArtwork(row, scale)
     for region in pairs(row.itemButtonArtwork or {}) do
         ApplyItemButtonRegionLayout(row, region, scale)
     end
+end
+
+local function ApplyVendorIconCrop(button)
+    local icon = GetVendorIconRegion(button)
+    if icon and icon.SetTexCoord then
+        local inset = ROW_ICON_TEXCOORD_INSET
+        icon:SetTexCoord(inset, 1 - inset, inset, 1 - inset)
+    end
+end
+
+local function CreateVendorIconArtwork(row)
+    local button = row.ItemButton
+    -- Place the selected artwork over the quality-tinted base frame so its gold
+    -- rim remains visible; the favorite star is a higher-level row child.
+    local glow = button:CreateTexture(nil, 'OVERLAY', nil, 3)
+    glow:SetAtlas(VENDOR_QUEST_ICON_GLOW_ATLAS, false)
+    glow:SetPoint('CENTER', button, 'CENTER')
+    glow:Hide()
+    row.QuestIconGlow = glow
+
+    local border = button:CreateTexture(nil, 'OVERLAY', nil, 2)
+    border:SetAtlas(VENDOR_ICON_BORDER_ATLAS, false)
+    border:SetPoint('CENTER', button, 'CENTER')
+    row.NativeIconBorder = border
+end
+
+local function ConfigureItemButtonStateArtwork(button)
+    -- Merchant templates can contribute anonymous slot or border textures to
+    -- the button region list. Keep the icon, known functional overlays and
+    -- interaction states, then suppress only those unclassified direct textures.
+    local retained = {}
+    local function Retain(region)
+        if region then retained[region] = true end
+    end
+    Retain(GetVendorIconRegion(button))
+    Retain(button.IconBorder)
+    for _, key in ipairs(ITEM_BUTTON_FUNCTIONAL_ART_REGIONS) do Retain(button[key]) end
+    for _, getter in ipairs(ITEM_BUTTON_STATE_TEXTURE_GETTERS) do
+        local getTexture = button[getter]
+        Retain(getTexture and getTexture(button))
+    end
+    if button.GetRegions then
+        for _, region in ipairs({button:GetRegions()}) do
+            if region and not retained[region] and region.GetObjectType
+                and region:GetObjectType() == 'Texture' then
+                region:SetAlpha(0)
+                region:Hide()
+            end
+        end
+    end
+
+    local normal = button.GetNormalTexture and button:GetNormalTexture()
+    if normal then
+        normal:SetAlpha(0)
+        normal:Hide()
+    end
+
+    local pushed = button.GetPushedTexture and button:GetPushedTexture()
+    if pushed then
+        pushed:ClearAllPoints()
+        pushed:SetAllPoints(button)
+        if pushed.SetColorTexture then pushed:SetColorTexture(0.90, 0.72, 0.28, 0.22) end
+        pushed:SetBlendMode('BLEND')
+    end
+
+    local highlight = button.GetHighlightTexture and button:GetHighlightTexture()
+    if highlight then
+        highlight:ClearAllPoints()
+        highlight:SetAllPoints(button)
+        if highlight.SetColorTexture then highlight:SetColorTexture(1, 1, 1, 0.12) end
+        highlight:SetBlendMode('BLEND')
+    end
+end
+
+local function UpdateVendorIconGeometry(row)
+    local button, icon = row.ItemButton, GetVendorIconRegion(row.ItemButton)
+    local size = row.displayedIconSize
+    if not size then return end
+
+    local borderSize = size * VENDOR_ICON_ATLAS_SIZE / math.max(1, row.nativeItemButtonWidth or size)
+    if icon and row.iconArtworkGeometrySize ~= size then
+        icon:ClearAllPoints()
+        -- The icon button is deliberately smaller than the native frame. Let
+        -- the texture viewport extend behind the frame to fill its inner area;
+        -- keep the actual clickable button dimensions unchanged.
+        local viewportSize = math.max(1, borderSize - ROW_ICON_VIEWPORT_INSET * 2)
+        icon:SetSize(viewportSize, viewportSize)
+        icon:SetPoint('CENTER', button, 'CENTER')
+        local inheritedMask = button.Mask
+        if inheritedMask and inheritedMask.ClearAllPoints and inheritedMask.SetAllPoints then
+            inheritedMask:ClearAllPoints()
+            inheritedMask:SetAllPoints(icon)
+        end
+        row.iconArtworkGeometrySize = size
+    end
+    if row.iconArtworkSize ~= size then
+        row.NativeIconBorder:SetSize(borderSize, borderSize)
+        row.QuestIconGlow:SetSize(borderSize, borderSize)
+        row.iconArtworkSize = size
+    end
+    ApplyVendorIconCrop(button)
+end
+
+local function UpdateVendorIconQuality(row)
+    local source, border = row.ItemButton.IconBorder, row.NativeIconBorder
+    local r, g, b, a = 1, 1, 1, 1
+    if source and source.GetVertexColor then
+        local sourceR, sourceG, sourceB, sourceA = source:GetVertexColor()
+        if sourceR and sourceG and sourceB then
+            r, g, b, a = sourceR, sourceG, sourceB, sourceA or 1
+        end
+        source:SetAlpha(0)
+        source:Hide()
+    end
+    border:SetVertexColor(r, g, b, a)
+    border:Show()
+end
+
+local function UpdateQuestIconGlow(row, entry, settings, questItems)
+    local glow = row.QuestIconGlow
+    if not glow then return end
+    local style = settings.questHighlightStyle or 'both'
+    local opacity = tonumber(settings.questIconGlowOpacity) or 0.85
+    opacity = math.max(0, math.min(1, opacity))
+    if glow:GetAlpha() ~= opacity then glow:SetAlpha(opacity) end
+    local visible = entry and not entry.buyback and entry.itemID and questItems
+        and questItems[entry.itemID] and style ~= 'row' and opacity > 0
+    glow:SetShown(not not visible)
 end
 
 local function UpdateCosts(row, index, info, buyback, iconSize)
@@ -793,7 +1025,7 @@ local function UpdateCosts(row, index, info, buyback, iconSize)
         end
     end
     row.Name:ClearAllPoints()
-    row.Name:SetPoint('LEFT', row, 'LEFT', iconSize + 10, 0)
+    row.Name:SetPoint('LEFT', row, 'LEFT', iconSize + 10 + ROW_LEFT_EXTENSION, 0)
     local cost = money:IsShown() and money or (used > 0 and alt or (hasQuantityButton and row.Quantity) or row)
     row.Name:SetPoint('RIGHT', cost, cost == row and 'RIGHT' or 'LEFT', -6, 0)
     local settings = ns:GetSettings('vendorList')
@@ -805,7 +1037,12 @@ end
 
 function VendorList:GetRowStyle(entry, index)
     local info = entry.info or {}
-    if info.isUsable == false or info.isPurchasable == false then return 'unusable' end
+    if info.isPurchasable == false then return 'unusable' end
+    if info.isUsable == false then
+        local knownOverrides = entry.alreadyKnown and ns.VendorFilters
+            and not ns.VendorFilters:HasKnownRecipeEligibilityFailure(entry)
+        if not knownOverrides then return 'unusable' end
+    end
     if not entry.buyback and info.numAvailable == 0 then return 'soldOut' end
     return index % 2 == 0 and 'alternate' or 'normal'
 end
@@ -891,10 +1128,19 @@ local function GetReagentPriority(itemID, tracked, selected)
     if tracked and tracked[itemID] then return 2 end
 end
 
-local function ResolveItemHighlight(list, itemID, statusStyle)
+local function ResolveItemHighlight(list, itemID, statusStyle, entry)
     local favorite = IsFavorite(itemID) == true
     if statusStyle == 'unusable' then return nil, nil, favorite end
+    -- Quest row coloration is optional; when disabled, other semantic colors
+    -- still resolve with their existing precedence.
     local settings = ns:GetSettings('vendorList')
+    local questRowColorEnabled = (settings.questHighlightStyle or 'both') ~= 'icon'
+    if questRowColorEnabled and itemID and list.questItemIDs and list.questItemIDs[itemID] then
+        return settings.questHighlightColor, settings.questHighlightOpacity, favorite
+    end
+    if entry and entry.alreadyKnown then
+        return settings.knownHighlightColor, settings.knownHighlightOpacity, favorite
+    end
     local reagent = itemID and ((list.selectedRecipeReagents and list.selectedRecipeReagents[itemID])
         or (list.trackedRecipeReagents and list.trackedRecipeReagents[itemID]))
     if reagent then return settings.reagentHighlightColor, settings.reagentHighlightOpacity, favorite end
@@ -938,7 +1184,7 @@ end
 UpdateItemHighlight = function(list, row)
     local star = row.FavoriteStar
     local itemID = row.favoriteItemID
-    local color, opacity, favorite = ResolveItemHighlight(list, itemID, row.statusStyle)
+    local color, opacity, favorite = ResolveItemHighlight(list, itemID, row.statusStyle, row.boundEntry)
     local scroll = list.scroll
     local hovered = list.hoveredRow == row and list.active and row.boundEntry
         and not row.isReorderProxy and not row.reorderLocked and row:IsVisible()
@@ -961,6 +1207,34 @@ local function BindItemTint(list, row, itemID)
     if row.favoriteItemID ~= itemID and GameTooltip:IsOwned(row.FavoriteStar) then GameTooltip:Hide() end
     row.favoriteItemID = itemID
     UpdateItemHighlight(list, row)
+end
+
+function VendorList:RefreshKnownItemStates(invalidateItemID)
+    if ns.VendorFilters and invalidateItemID ~= nil then
+        ns.VendorFilters:InvalidateKnownItems(invalidateItemID == true and nil or invalidateItemID)
+    end
+    local changed = false
+    for _, entry in ipairs(self.entries or {}) do
+        local known
+        if not entry.buyback and IsItemID(entry.itemID) and ns.VendorFilters then
+            known = ns.VendorFilters:GetKnownItemState(entry.itemID)
+        end
+        if entry.alreadyKnown ~= known then
+            entry.alreadyKnown = known
+            changed = true
+        end
+    end
+    return changed
+end
+
+function VendorList:RefreshQuestIconArtwork()
+    local settings = ns:GetSettings('vendorList')
+    for _, row in ipairs(self.rows) do
+        UpdateQuestIconGlow(row, row.boundEntry, settings, self.questItemIDs)
+    end
+    for _, row in ipairs(self.reorderProxies or {}) do
+        UpdateQuestIconGlow(row, row.boundEntry, settings, self.questItemIDs)
+    end
 end
 
 local CaptureSnapshotVisible, CopyHighlight
@@ -1024,7 +1298,9 @@ function VendorList:BuildVisibleEntries()
     local tracked = not buybackTab and settings.prioritizeTrackedReagents and self.trackedRecipeReagents
     local selected = not buybackTab and settings.prioritizeSelectedReagents and self.selectedRecipeReagents
     local prioritizeFavorites = not buybackTab and settings.prioritizeFavorites
-    local groups = (prioritizeFavorites or tracked or selected) and {{}, {}, {}, {}}
+    local prioritizeQuestItems = not buybackTab and settings.prioritizeQuestItems
+    local groups = (prioritizeQuestItems or prioritizeFavorites or tracked or selected)
+        and {{}, {}, {}, {}, {}}
     local priorityByKey = captureReorderState and {} or nil
     local snapshot = captureReorderState and {
         keys = {}, positions = {}, priorities = priorityByKey, visuals = {},
@@ -1044,13 +1320,24 @@ function VendorList:BuildVisibleEntries()
             and ns.VendorFilters:ShouldHide(entry, settings)
         local favorite = not exemptFromMerchantFilters and (settings.favoritesOnly or prioritizeFavorites)
             and IsFavorite(entry.itemID)
-        local priority = not exemptFromMerchantFilters and (GetReagentPriority(entry.itemID, tracked, selected)
-            or (prioritizeFavorites and favorite and 3))
+        local priority
+        if not exemptFromMerchantFilters then
+            if prioritizeQuestItems and self.questItemIDs and self.questItemIDs[entry.itemID] then
+                priority = 1
+            else
+                local reagentPriority = GetReagentPriority(entry.itemID, tracked, selected)
+                local priorityOffset = prioritizeQuestItems and 1 or 0
+                priority = reagentPriority and reagentPriority + priorityOffset
+                    or (prioritizeFavorites and favorite and 3 + priorityOffset)
+            end
+        end
+        local defaultPriority = prioritizeQuestItems and 5 or 4
         local included = match and not filtered and (exemptFromMerchantFilters or not settings.favoritesOnly or favorite)
         if included then
-            if priorityByKey then priorityByKey[entry.key] = priority or 4 end
+            if priorityByKey then priorityByKey[entry.key] = priority or defaultPriority end
             if groups then
-                groups[priority or 4][#groups[priority or 4] + 1] = entry
+                local group = priority or defaultPriority
+                groups[group][#groups[group] + 1] = entry
             else
                 AppendVisible(entry)
             end
@@ -1088,10 +1375,11 @@ CaptureSnapshotVisible = function(list, state)
         local entry = list.visibleEntries[index]
         if entry then
             local statusStyle = list:GetRowStyle(entry, index)
-            local color, opacity, favorite = ResolveItemHighlight(list, entry.itemID, statusStyle)
+            local color, opacity, favorite = ResolveItemHighlight(list, entry.itemID, statusStyle, entry)
             state.visuals[entry.key] = {
                 key = entry.key, entry = entry, index = index,
-                priority = state.priorities[entry.key] or 4,
+                priority = state.priorities[entry.key]
+                    or (ns:GetSettings('vendorList').prioritizeQuestItems and 5 or 4),
                 highlight = CopyHighlight(color, opacity), favorite = favorite == true,
                 statusStyle = statusStyle,
             }
@@ -1111,7 +1399,8 @@ function VendorList:CaptureRenderedState(first, visible)
         for index, entry in ipairs(self.visibleEntries) do
             state.keys[index] = entry.key
             state.positions[entry.key] = index
-            state.priorities[entry.key] = self.priorityByKey and self.priorityByKey[entry.key] or 4
+            state.priorities[entry.key] = self.priorityByKey and self.priorityByKey[entry.key]
+                or (ns:GetSettings('vendorList').prioritizeQuestItems and 5 or 4)
         end
     end
     state.first, state.visible = first, visible
@@ -1584,7 +1873,9 @@ function VendorList:SetRowHeight(height)
     height = math.floor(height / 2 + 0.5) * 2
     height = math.max(20, math.min(40, height))
     self.rowHeight = height
-    self.rowPitch = height + math.floor(math.max(0, height - 24) / 8 + 0.5)
+    -- Keep adjacent rows edge-to-edge so the artwork and clickable row areas
+    -- meet without a size-dependent spacer.
+    self.rowPitch = height
     self.iconSize = math.max(17, math.min(34, math.floor(20 + (height - 24) * 12 / 14 + 0.5)))
     if self.scroll then
         for _, row in ipairs(self.rows) do self:StyleRow(row) end
@@ -1613,10 +1904,7 @@ function VendorList:StyleRow(row)
     button:SetScale(1)
     button:SetSize(iconSize, iconSize)
     ScaleItemButtonArtwork(row, scale)
-    if button.Icon and button.Icon.SetTexCoord then
-        local inset = ROW_ICON_TEXCOORD_INSET
-        button.Icon:SetTexCoord(inset, 1 - inset, inset, 1 - inset)
-    end
+    UpdateVendorIconGeometry(row)
     -- Keep the badge inside the row so the scroll frame and adjacent rows leave it visible.
     row.FavoriteStar:ClearAllPoints()
     row.FavoriteStar:SetPoint('CENTER', button, 'TOPLEFT',
@@ -1640,15 +1928,16 @@ function VendorList:StyleRow(row)
     row.QuantityGradient:ClearAllPoints()
     row.QuantityGradient:SetPoint('CENTER', row.StatusArtwork, 'RIGHT', -self.rowHeight * 0.28, 0)
     if row.BuyArea then
+        local quantityShown = row.Quantity:IsShown()
         row.BuyArea:ClearAllPoints()
-        row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
-        row.BuyArea:SetPoint('BOTTOMRIGHT', row.Quantity:IsShown() and row.Quantity or row,
-            row.Quantity:IsShown() and 'BOTTOMLEFT' or 'BOTTOMRIGHT', row.Quantity:IsShown() and -2 or -4, 0)
+        row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8 + ROW_LEFT_EXTENSION, 0)
+        row.BuyArea:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT',
+            quantityShown and -(QUANTITY_BUTTON_WIDTH + 2) or -4, 0)
     end
     local separator = row.Separator
     if separator then
         separator:ClearAllPoints()
-        separator:SetPoint('BOTTOMLEFT', row, 'BOTTOMLEFT', self.iconSize + 8, 0)
+        separator:SetPoint('BOTTOMLEFT', row, 'BOTTOMLEFT', self.iconSize + 8 + ROW_LEFT_EXTENSION, 0)
         separator:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -4, 0)
     end
 end
@@ -1680,12 +1969,21 @@ function VendorList:CreateRow(slot, parent, isProxy)
         row:HookScript('OnHide', function() ClearHoveredRow(self, row) end)
     end
     local button = row.ItemButton
+    local nativeIconSize = button:GetWidth()
+    if not nativeIconSize or nativeIconSize <= 0 then
+        nativeIconSize = 37
+        button:SetSize(nativeIconSize, nativeIconSize)
+    end
+    row.nativeItemButtonWidth = nativeIconSize
+    CaptureItemButtonArtwork(row)
+    ConfigureItemButtonStateArtwork(button)
+    CreateVendorIconArtwork(row)
     if not isProxy then HookVendorItemTooltip(row, button) end
     if not isProxy and button.HookScript then
         button:HookScript('OnEnter', function() AnchorVendorItemTooltip(row, button) end)
     end
     button:ClearAllPoints()
-    button:SetPoint('LEFT', row, 'LEFT', ITEM_ICON_LEFT_INSET, 0)
+    button:SetPoint('LEFT', row, 'LEFT', ITEM_ICON_LEFT_INSET + ROW_LEFT_EXTENSION, ROW_ICON_VERTICAL_OFFSET)
     _G[row:GetName() .. 'NameFrame']:Hide()
     row.Name:ClearAllPoints()
 
@@ -1694,9 +1992,9 @@ function VendorList:CreateRow(slot, parent, isProxy)
     row.StatusBackground = CreateRowColorLayer(row, -1)
     row.ItemTint = CreateRowColorLayer(row, 0)
     row.ItemTint:Hide()
-    row.BuyAreaHighlight = Artwork.CreateHover(row, row.StatusArtwork, ROW_HOVER_ALPHA)
+    row.BuyAreaHighlight = Artwork.CreateHover(row, row.StatusArtwork, ROW_HOVER_ALPHA, true)
     local area = CreateFrame('Button', nil, row)
-    area:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
+    area:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8 + ROW_LEFT_EXTENSION, 0)
     area:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -22, 0)
     if not isProxy then
         area:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
@@ -1786,7 +2084,7 @@ function VendorList:CreateRow(slot, parent, isProxy)
         end
     end
     quantity:Hide()
-    area:SetPoint('BOTTOMRIGHT', quantity, 'BOTTOMLEFT', -2, 0)
+    area:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT', -4, 0)
     row.Quantity, row.BuyArea, row.Separator = quantity, area, separator
 
     local star = CreateFrame('Button', nil, row)
@@ -1872,6 +2170,7 @@ function VendorList:RenderEntry(row, entry, displayIndex)
     end
     row.displayIndex, row.boundEntry = displayIndex, entry
     local info, sourceIndex = entry.info, entry.index
+    local settings = ns:GetSettings('vendorList')
     button:SetID(sourceIndex)
     button.name, button.texture, button.link = info.name, info.texture, entry.link
     button.hasItem = true
@@ -1886,9 +2185,9 @@ function VendorList:RenderEntry(row, entry, displayIndex)
     row.Quantity:SetEnabled(adjustableQuantity)
     row.QuantityGradient:SetShown(adjustableQuantity)
     row.BuyArea:ClearAllPoints()
-    row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8, 0)
-    row.BuyArea:SetPoint('BOTTOMRIGHT', row.Quantity:IsShown() and row.Quantity or row,
-        row.Quantity:IsShown() and 'BOTTOMLEFT' or 'BOTTOMRIGHT', row.Quantity:IsShown() and -2 or -4, 0)
+    row.BuyArea:SetPoint('TOPLEFT', row, 'TOPLEFT', self.iconSize + 8 + ROW_LEFT_EXTENSION, 0)
+    row.BuyArea:SetPoint('BOTTOMRIGHT', row, 'BOTTOMRIGHT',
+        adjustableQuantity and -(QUANTITY_BUTTON_WIDTH + 2) or -4, 0)
     local stock = info.numAvailable
     local stockText = not entry.buyback and stock and stock >= 0 and ('[' .. stock .. '] ') or ''
     local stackText = (info.stackCount or 1) > 1 and (' x' .. info.stackCount) or ''
@@ -1899,7 +2198,9 @@ function VendorList:RenderEntry(row, entry, displayIndex)
     if button.Count then button.Count:Hide() end
     if button.Stock then button.Stock:Hide() end
     MerchantFrameItem_UpdateQuality(row, entry.link, info.isBound)
-    ApplyItemButtonRegionLayout(row, button.IconBorder, row.displayedIconSize / row.nativeItemButtonWidth)
+    ApplyVendorIconCrop(button)
+    UpdateVendorIconQuality(row)
+    UpdateQuestIconGlow(row, entry, settings, self.questItemIDs)
     if button.IconQuestTexture then
         if TEXTURE_ITEM_QUEST_BANG then button.IconQuestTexture:SetTexture(TEXTURE_ITEM_QUEST_BANG) end
         button.IconQuestTexture:SetShown(not not info.isQuestStartItem)
@@ -1908,7 +2209,7 @@ function VendorList:RenderEntry(row, entry, displayIndex)
     local r, g, b = 1, 1, 1
     if info.isUsable == false or info.isPurchasable == false then g, b = 0, 0 end
     if not entry.buyback and stock == 0 then r, g, b = r * 0.5, g * 0.5, b * 0.5 end
-    local icon = button.Icon or _G[button:GetName() .. 'IconTexture']
+    local icon = GetVendorIconRegion(button)
     if icon then icon:SetVertexColor(r, g, b) end
     UpdateCosts(row, sourceIndex, info, entry.buyback, self.iconSize)
     row:Show(); button:Show()
@@ -2327,12 +2628,15 @@ function VendorList:CollectEntries(rebuild)
             _, currentVendorItems, self.waitingForVendorItemData = CollectInventory(false, true)
         end
     end
+    self:RefreshKnownItemStates()
+    self:UpdateQuestItemLookup()
+    if not buyback and ns.VendorFilters then ns.VendorFilters:QueueKnownScans(self.entries) end
     self.cacheTab = MerchantFrame.selectedTab
 end
 
 function VendorList:CreateList()
     local scroll = CreateFrame('ScrollFrame', 'zTweaksVendorScroll', MerchantFrame, 'UIPanelScrollFrameTemplate')
-    scroll:SetPoint('TOPLEFT', MerchantFrame, 'TOPLEFT', 11, -70)
+    scroll:SetPoint('TOPLEFT', MerchantFrame, 'TOPLEFT', 11 - ROW_LEFT_EXTENSION, -70)
     scroll:SetPoint('BOTTOMRIGHT', MerchantFrame, 'BOTTOMRIGHT', -27, MERCHANT_LIST_BOTTOM)
     local scrollbar = scroll.ScrollBar or _G[scroll:GetName() .. 'ScrollBar']
     StyleVendorScrollbar(scrollbar, scroll, function()
@@ -2436,6 +2740,7 @@ function VendorList:Stop()
     self:CancelReorderTransition()
     local wasActive = self.active
     self.active, self.pending, self.pendingRebuild, self.pendingRefilter = false, nil, nil, nil
+    QuestItems:SetConsumerActive('vendorList', false)
     currentVendorItems, self.waitingForVendorItemData = nil, false
     for _, event in ipairs(updateEvents) do self.events:UnregisterEvent(event) end
     if ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
@@ -2449,6 +2754,8 @@ function VendorList:Stop()
     end
     self.cacheTab, self.lastTab, self.renderRevision = nil, nil, nil
     self.renderedState, self.builtRenderedState, self.priorityByKey = nil, nil, nil
+    self.questItemIDs = {}
+    questLookupPending, knownRefreshPending = nil, nil
     if wasActive then
         self:RestoreGrid()
         NotifyVendorUpdate('closed')
@@ -2468,6 +2775,7 @@ function VendorList:Refresh(rebuild, refilter)
         self:RefreshSelectedRecipe()
         self:RefreshTrackedRecipes()
         self.active = true
+        QuestItems:SetConsumerActive('vendorList', true)
         for _, event in ipairs(updateEvents) do self.events:RegisterEvent(event) end
         self.searchBox:Show(); self.filterDropdown:Show()
         self:UpdateFilterResetButton()
@@ -2508,6 +2816,14 @@ end
 
 function VendorList:OnSettingsChanged(setting)
     if setting == 'tooltipAnchorPoint' or setting == 'tooltipRelativePoint' then return end
+    if setting == 'questHighlightStyle' then
+        self:RefreshItemHighlights()
+        self:RefreshQuestIconArtwork()
+        return
+    elseif setting == 'questIconGlowOpacity' then
+        self:RefreshQuestIconArtwork()
+        return
+    end
     if setting == 'quantityHighlightColor' or setting == 'quantityHighlightOpacity' then
         local settings = ns:GetSettings('vendorList')
         for _, row in ipairs(self.rows) do ApplyQuantityGlowColor(row.QuantityGradient, settings) end
@@ -2527,7 +2843,9 @@ function VendorList:OnSettingsChanged(setting)
         return
     end
     if setting == 'favoriteHighlightColor' or setting == 'favoriteHighlightOpacity'
-        or setting == 'reagentHighlightColor' or setting == 'reagentHighlightOpacity' then
+        or setting == 'reagentHighlightColor' or setting == 'reagentHighlightOpacity'
+        or setting == 'knownHighlightColor' or setting == 'knownHighlightOpacity'
+        or setting == 'questHighlightColor' or setting == 'questHighlightOpacity' then
         self:RefreshItemHighlights()
         return
     end
@@ -2546,7 +2864,7 @@ function VendorList:OnSettingsChanged(setting)
             else self.renderedState, self.builtRenderedState, self.priorityByKey = nil, nil, nil end
         end
     elseif setting == 'prioritizeFavorites' or setting == 'prioritizeTrackedReagents'
-        or setting == 'prioritizeSelectedReagents' then
+        or setting == 'prioritizeSelectedReagents' or setting == 'prioritizeQuestItems' then
         if self.active then self:ApplyFilters(false, true) end
     elseif self.active and FILTER_SETTINGS[setting] then
         local classFilterEnabled = setting == 'filterClasses'
@@ -2573,6 +2891,11 @@ function VendorList:Initialize()
         professionEventSet[event] = true
         pcall(self.events.RegisterEvent, self.events, event)
     end
+    local knownItemEventSet = {}
+    for _, event in ipairs(knownItemEvents) do
+        knownItemEventSet[event] = true
+        pcall(self.events.RegisterEvent, self.events, event)
+    end
     pcall(self.events.RegisterEvent, self.events, 'TRACKED_RECIPE_UPDATE')
     if EventRegistry and EventRegistry.RegisterCallback then
         EventRegistry:RegisterCallback('zTweaks.Crafting.SelectedRecipeChanged',
@@ -2589,17 +2912,26 @@ function VendorList:Initialize()
             end
             self:QueueRecipeRefresh(true)
         elseif professionEventSet[event] then
+            if ns.VendorFilters then ns.VendorFilters.character = nil end
             local retryTracked = self.trackedRecipeCache == nil or self.trackedRecipeMissing > 0
                 or self.trackedRecipeListUnavailable
             self:QueueRecipeRefresh(retryTracked)
+        elseif knownItemEventSet[event] then
+            self:QueueKnownRefresh(true)
+        elseif event == 'BAG_UPDATE_DELAYED' then
+            self:QueueRefresh(false, false)
         elseif event == 'MERCHANT_CLOSED' then self:Stop()
         elseif event == 'MERCHANT_SHOW' then
             if ns.VendorFilters then ns.VendorFilters:CancelClassScans() end
             if self.searchBox then self.searchBox:SetText('') end
             self:Refresh(true)
         elseif event == 'GET_ITEM_INFO_RECEIVED' then
-            if arg2 ~= false and ns.VendorFilters then ns.VendorFilters:RetryClassScanForItem(arg1) end
-            self:QueueRefresh(self.waitingForVendorItemData, false)
+            local offer = IsItemID(arg1) and currentVendorItems and currentVendorItems[arg1]
+            if arg2 ~= false and offer and ns.VendorFilters then
+                ns.VendorFilters:RetryClassScanForItem(arg1)
+                ns.VendorFilters:RetryKnownScanForItem(arg1, offer.merchantIndex)
+            end
+            if arg2 ~= false and offer and not offer.name then self:QueueRefresh(true, false) end
         else self:QueueRefresh(event == 'MERCHANT_UPDATE' or event == 'MERCHANT_FILTER_ITEM_UPDATE',
             event == 'PLAYER_MONEY') end
     end)

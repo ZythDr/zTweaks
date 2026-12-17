@@ -76,20 +76,59 @@ local function HasCachedItemData(link)
     return ok and type(name) == 'string' and name ~= ''
 end
 
-local function GetTooltipLines(link)
-    if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
-        local ok, info = pcall(C_TooltipInfo.GetHyperlink, link)
-        if ok and info and type(info.lines) == 'table' then
-            local lines = {}
-            for _, line in ipairs(info.lines) do
-                if type(line) == 'table' then
-                    AddTooltipLine(lines, line.leftText)
-                    AddTooltipLine(lines, line.rightText)
-                end
-            end
-            if #lines > 0 and HasCachedItemData(link) then return lines end
+local function FlattenTooltipLines(info)
+    if type(info) ~= 'table' or type(info.lines) ~= 'table' then return end
+    local lines = {}
+    for _, line in ipairs(info.lines) do
+        if type(line) == 'table' then
+            AddTooltipLine(lines, line.leftText)
+            AddTooltipLine(lines, line.rightText)
         end
     end
+    if #lines > 0 then return lines end
+end
+
+local function HasKnownItemMarker(info)
+    local localizedMarker = Clean(ITEM_SPELL_KNOWN)
+    if not localizedMarker or type(info) ~= 'table' or type(info.lines) ~= 'table' then return false end
+    local lineTypes = Enum and Enum.TooltipDataLineType
+    local usageRequirement = lineTypes and lineTypes.UsageRequirement
+    for _, line in ipairs(info.lines) do
+        if type(line) == 'table' and Clean(line.leftText) == localizedMarker
+            and (usageRequirement == nil or line.type == nil or line.type == usageRequirement) then
+            return true
+        end
+    end
+    return false
+end
+
+local function GetTooltipLines(link, merchantIndex)
+    local firstLines, firstInfo
+    local function consider(info)
+        local lines = FlattenTooltipLines(info)
+        if not lines then return end
+        if HasKnownItemMarker(info) then return lines, info, true, true end
+        if not firstLines and HasCachedItemData(link) then firstLines, firstInfo = lines, info end
+    end
+
+    -- The merchant tooltip can contain a known-item requirement that the
+    -- ordinary hyperlink tooltip omits, so inspect it first when available.
+    if merchantIndex and C_TooltipInfo and C_TooltipInfo.GetMerchantItem then
+        local ok, info = pcall(C_TooltipInfo.GetMerchantItem, merchantIndex)
+        if ok then
+            local lines, data, complete, known = consider(info)
+            if known then return lines, data, complete, known end
+        end
+    end
+    if link and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+        local ok, info = pcall(C_TooltipInfo.GetHyperlink, link)
+        if ok then
+            local lines, data, complete, known = consider(info)
+            if known then return lines, data, complete, known end
+        end
+    end
+    if firstLines then return firstLines, firstInfo, true, false end
+
     if not scanner then
         local ok, result = pcall(CreateFrame, 'GameTooltip', 'zTweaksVendorRuleScanner', UIParent, 'GameTooltipTemplate')
         if not ok then return nil end
@@ -98,7 +137,9 @@ local function GetTooltipLines(link)
     local ok = pcall(function()
         scanner:SetOwner(UIParent, 'ANCHOR_NONE')
         scanner:ClearLines()
-        scanner:SetHyperlink(link)
+        if merchantIndex and scanner.SetMerchantItem then scanner:SetMerchantItem(merchantIndex)
+        elseif link then scanner:SetHyperlink(link)
+        else error('tooltip source unavailable') end
     end)
     if not ok then
         if scanner and scanner.Hide then pcall(scanner.Hide, scanner) end
@@ -121,7 +162,16 @@ local function GetTooltipLines(link)
         end
     end
     if scanner and scanner.Hide then pcall(scanner.Hide, scanner) end
-    if #lines > 0 and HasCachedItemData(link) then return lines end
+    if #lines > 0 and HasCachedItemData(link) then
+        local known = false
+        local localizedMarker = Clean(ITEM_SPELL_KNOWN)
+        if localizedMarker then
+            for _, line in ipairs(lines) do
+                if line == localizedMarker then known = true; break end
+            end
+        end
+        return lines, nil, true, known
+    end
 end
 
 local function ParseAllowedClasses(lines)
@@ -144,14 +194,14 @@ local function ParseAllowedClasses(lines)
             local found = false
             for part in list:gmatch('[^,]+') do
                 local token = names[Clean(part)]
-                if not token then return nil, true end -- Unknown names fail open but the tooltip was complete.
+                if not token then return nil, true, true end -- Unknown names fail open but the tooltip was complete.
                 result[token], found = true, true
             end
             if found then return result, true end
             return nil, false
         end
     end
-    return nil, true
+    return nil, true, false
 end
 
 local function GetItemID(link)
@@ -180,11 +230,45 @@ function Filters:GetRules(link)
     return GetRules(link)
 end
 
+function Filters:HasKnownRecipeEligibilityFailure(entry)
+    local rules = entry.rules or GetRules(entry.link)
+    entry.rules = rules
+    if not rules then return false end
+    if not self.character then self:Prepare() end
+    local character = self.character or {professions = {}}
+    if rules.profession and character.professionsComplete and not character.professions[rules.profession] then return true end
+    local subclasses = character.class == 'DRUID' and druidRestrictions[rules.classID]
+    if subclasses and subclasses[rules.subclassID] then return true end
+    -- Only a successfully parsed, explicit class list is evidence of a real
+    -- class restriction. Pending or unrecognized tooltip data must not hide a
+    -- positive Already Known marker behind a generic usability warning.
+    if rules.classes and character.class and not rules.classes[character.class] then return true end
+    return false
+end
+
+function Filters:GetKnownItemState(itemID)
+    local rules = self.ruleCache[tonumber(itemID)]
+    if rules and rules.knownScanComplete then return rules.knownStatus end
+end
+
+function Filters:InvalidateKnownItems(itemID)
+    local function invalidate(rules)
+        if rules and rules.classID == 9 then
+            rules.knownStatus, rules.knownScanComplete, rules.knownScanAttempts = nil, nil, 0
+        end
+    end
+    if type(itemID) == 'number' and itemID > 0 then
+        invalidate(self.ruleCache[itemID])
+    else
+        for _, rules in pairs(self.ruleCache) do invalidate(rules) end
+    end
+end
+
 function Filters:CancelClassScans()
     self.queueGeneration = self.queueGeneration + 1
     self.queueScheduled = false
     self.classQueue, self.queueIndex, self.queuedItems = {}, nil, {}
-    self.queueNeedsVisibleRefresh = false
+    self.queueNeedsVisibleRefresh, self.queueNeedsKnownVisibleRefresh = false, false
     self.queueFilterTransition = false
 end
 
@@ -223,19 +307,35 @@ function Filters:ProcessClassScans(generation)
         self.queueIndex, processed = self.queueIndex + 1, processed + 1
         local rules = self.ruleCache[entry.id]
         if rules then
-            rules.classScanAttempts = (rules.classScanAttempts or 0) + 1
             rules.classScanLink = entry.link
-            local ok, lines = pcall(GetTooltipLines, entry.link)
-            if ok and lines then
-                local parseOK, classes, complete = pcall(ParseAllowedClasses, lines)
-                if parseOK and complete then
-                    rules.classes = classes
-                    rules.classScanComplete = true
-                    local module = ns.modules.vendorList
-                    local character = self.character
-                    if classes and character and character.class and not classes[character.class]
-                        and module and IsItemVisible(module, entry.id) then
-                        self.queueNeedsVisibleRefresh = true
+            if entry.needClass and not rules.classScanComplete then
+                rules.classScanAttempts = (rules.classScanAttempts or 0) + 1
+            end
+            if entry.needKnown and not rules.knownScanComplete then
+                rules.knownScanAttempts = (rules.knownScanAttempts or 0) + 1
+            end
+            local ok, lines, _, complete, known = pcall(GetTooltipLines, entry.link, entry.merchantIndex)
+            if ok and complete and lines then
+                if entry.needClass and not rules.classScanComplete then
+                    local parseOK, classes, classDataComplete, unknown = pcall(ParseAllowedClasses, lines)
+                    if parseOK and classDataComplete then
+                        rules.classes = classes
+                        rules.classScanComplete = true
+                        rules.classScanUnknown = unknown == true
+                        local module = ns.modules.vendorList
+                        local character = self.character
+                        if classes and character and character.class and not classes[character.class]
+                            and module and IsItemVisible(module, entry.id) then
+                            self.queueNeedsVisibleRefresh = true
+                        end
+                    end
+                end
+                if entry.needKnown and not rules.knownScanComplete then
+                    local previous = rules.knownStatus
+                    rules.knownStatus = known == true
+                    rules.knownScanComplete = true
+                    if previous ~= rules.knownStatus and IsItemVisible(ns.modules.vendorList, entry.id) then
+                        self.queueNeedsKnownVisibleRefresh = true
                     end
                 end
             end
@@ -247,33 +347,70 @@ function Filters:ProcessClassScans(generation)
         C_Timer.After(CLASS_SCAN_YIELD_SECONDS, function() Filters:ProcessClassScans(generation) end)
     else
         local refreshVisible = self.queueNeedsVisibleRefresh
+        local refreshKnown = self.queueNeedsKnownVisibleRefresh
         local animateRefresh = self.queueFilterTransition == true
         self.classQueue, self.queueIndex, self.queuedItems, self.queueScheduled = {}, nil, {}, false
-        self.queueNeedsVisibleRefresh, self.queueFilterTransition = false, false
+        self.queueNeedsVisibleRefresh, self.queueNeedsKnownVisibleRefresh, self.queueFilterTransition = false, false, false
         local module = ns.modules.vendorList
         local settings = ns:GetSettings('vendorList')
-        if refreshVisible and module and module.active and settings.filterClasses
+        if (refreshKnown or (refreshVisible and settings.filterClasses)) and module and module.active
             and MerchantFrame and MerchantFrame:IsShown() and MerchantFrame.selectedTab ~= 2 then
-            module:ApplyFilters(false, false, animateRefresh)
+            if refreshKnown and module.RefreshKnownItemStates then module:RefreshKnownItemStates() end
+            module:QueueRefresh(false, false)
         end
     end
 end
 
-function Filters:QueueClassScan(link, allowRetry)
+local function QueueTooltipScan(link, merchantIndex, needClass, needKnown, allowRetry)
     local itemID = GetItemID(link)
     if not itemID then return end
     local rules = GetRules(link)
-    if not rules or rules.classScanComplete or self.queuedItems[itemID] then return end
-    local attempts = rules.classScanAttempts or 0
-    if attempts >= CLASS_SCAN_MAX_ATTEMPTS or (attempts > 0 and not allowRetry) then return end
-    self.queuedItems[itemID] = true
-    self.classQueue[#self.classQueue + 1] = {id = itemID, link = link}
-    if self.queueScheduled then return end
-    self.queueScheduled = true
-    self.queueNeedsVisibleRefresh = false
-    if not self.queueIndex then self.queueIndex = 1 end
-    local generation = self.queueGeneration
+    if not rules then return end
+    needKnown = rules.classID == 9
+    local pending = Filters.queuedItems[itemID]
+    if pending then
+        pending.needClass = pending.needClass or needClass
+        pending.needKnown = pending.needKnown or needKnown
+        pending.merchantIndex = pending.merchantIndex or merchantIndex
+        return
+    end
+    local needsClass = needClass and not rules.classScanComplete
+    local needsKnown = needKnown and not rules.knownScanComplete
+    if not needsClass and not needsKnown then return end
+    local attempts = needsClass and (rules.classScanAttempts or 0) or 0
+    local knownAttempts = needsKnown and (rules.knownScanAttempts or 0) or 0
+    if (needsClass and (attempts >= CLASS_SCAN_MAX_ATTEMPTS or (attempts > 0 and not allowRetry)))
+        and (not needsKnown or knownAttempts >= CLASS_SCAN_MAX_ATTEMPTS or (knownAttempts > 0 and not allowRetry)) then return end
+    if needsKnown and (knownAttempts >= CLASS_SCAN_MAX_ATTEMPTS or (knownAttempts > 0 and not allowRetry)) then
+        needsKnown = false
+    end
+    if needsClass and (attempts >= CLASS_SCAN_MAX_ATTEMPTS or (attempts > 0 and not allowRetry)) then
+        needsClass = false
+    end
+    if not needsClass and not needsKnown then return end
+    pending = {id = itemID, link = link, merchantIndex = merchantIndex,
+        needClass = needsClass, needKnown = needsKnown}
+    rules.classScanLink, rules.classScanMerchantIndex = link, merchantIndex or rules.classScanMerchantIndex
+    Filters.queuedItems[itemID] = pending
+    Filters.classQueue[#Filters.classQueue + 1] = pending
+    if Filters.queueScheduled then return end
+    Filters.queueScheduled = true
+    Filters.queueNeedsVisibleRefresh, Filters.queueNeedsKnownVisibleRefresh = false, false
+    if not Filters.queueIndex then Filters.queueIndex = 1 end
+    local generation = Filters.queueGeneration
     C_Timer.After(CLASS_SCAN_YIELD_SECONDS, function() Filters:ProcessClassScans(generation) end)
+end
+
+function Filters:QueueClassScan(link, allowRetry, merchantIndex)
+    QueueTooltipScan(link, merchantIndex, true, false, allowRetry)
+end
+
+function Filters:QueueKnownScans(entries)
+    for _, entry in ipairs(entries or {}) do
+        if not entry.buyback and entry.link then
+            QueueTooltipScan(entry.link, entry.index, false, true, false)
+        end
+    end
 end
 
 function Filters:RetryClassScanForItem(itemID)
@@ -283,7 +420,19 @@ function Filters:RetryClassScanForItem(itemID)
         or not MerchantFrame:IsShown() or MerchantFrame.selectedTab == 2 then return end
     local rules = self.ruleCache[tonumber(itemID)]
     if rules and not rules.classScanComplete and rules.classScanAttempts == 1 and rules.classScanLink then
-        self:QueueClassScan(rules.classScanLink, true)
+        self:QueueClassScan(rules.classScanLink, true, rules.classScanMerchantIndex)
+    end
+end
+
+function Filters:RetryKnownScanForItem(itemID, merchantIndex)
+    local module = ns.modules.vendorList
+    if not module or not module.active or not MerchantFrame or not MerchantFrame:IsShown()
+        or MerchantFrame.selectedTab == 2 then return end
+    local rules = self.ruleCache[tonumber(itemID)]
+    if rules and rules.classID == 9 and not rules.knownScanComplete
+        and rules.knownScanAttempts == 1 and rules.classScanLink then
+        QueueTooltipScan(rules.classScanLink, merchantIndex or rules.classScanMerchantIndex,
+            not rules.classScanComplete, true, true)
     end
 end
 
@@ -294,26 +443,36 @@ function Filters:RetryUnavailableClassScans()
         or not MerchantFrame:IsShown() or MerchantFrame.selectedTab == 2 then return end
     for _, rules in pairs(self.ruleCache) do
         if not rules.classScanComplete and rules.classScanAttempts == 1 and rules.classScanLink then
-            self:QueueClassScan(rules.classScanLink, true)
+            self:QueueClassScan(rules.classScanLink, true, rules.classScanMerchantIndex)
         end
     end
 end
 
 function Filters:Prepare()
-    local character = {class = select(2, UnitClass('player')), professions = {}}
+    local character = {class = select(2, UnitClass('player')), professions = {}, professionsComplete = false}
     if GetProfessions and GetProfessionInfo then
-        local professions = {GetProfessions()}
-        for slot = 1, 6 do
-            local index = professions[slot]
-            if index then
-                local name = GetProfessionInfo(index)
-                if name then character.professions[name] = true end
+        local ok, p1, p2, p3, p4, p5, p6 = pcall(GetProfessions)
+        if ok then
+            character.professionsComplete = true
+            local professions = {p1, p2, p3, p4, p5, p6}
+            for slot = 1, 6 do
+                local index = professions[slot]
+                if index then
+                    local professionOK, name = pcall(GetProfessionInfo, index)
+                    if professionOK and name then character.professions[name] = true
+                    else character.professionsComplete = false end
+                end
             end
         end
     elseif GetNumSkillLines and GetSkillLineInfo then
-        for index = 1, GetNumSkillLines() do
-            local name, isHeader = GetSkillLineInfo(index)
-            if name and not isHeader then character.professions[name] = true end
+        local countOK, count = pcall(GetNumSkillLines)
+        if countOK and type(count) == 'number' then
+            character.professionsComplete = true
+            for index = 1, count do
+                local lineOK, name, isHeader = pcall(GetSkillLineInfo, index)
+                if not lineOK then character.professionsComplete = false
+                elseif name and not isHeader then character.professions[name] = true end
+            end
         end
     end
     self.character = character
@@ -342,7 +501,7 @@ function Filters:ShouldHide(entry, settings)
             end
             if rules.classes and character.class and not rules.classes[character.class] then return true, 'class' end
             if not rules.classScanComplete then
-                self:QueueClassScan(entry.link)
+                self:QueueClassScan(entry.link, nil, entry.index)
             end
         end
     end

@@ -99,13 +99,14 @@ function Artwork.CreateCard(row, insetX, insetY, artworkHeight)
     return card, mask
 end
 
-function Artwork.CreateHover(row, card, alpha)
+function Artwork.CreateHover(row, card, alpha, useSelectedArtwork)
     local variant = VariantForKey(card.ztListArtworkVariant)
     local hover = row:CreateTexture(nil, 'BACKGROUND', nil, 2)
     hover:SetBlendMode('BLEND')
     hover:SetAlpha(alpha)
     hover:SetAllPoints(card)
-    ApplyAtlas(hover, variant.hover, variant)
+    hover.ztListArtworkUsesSelected = useSelectedArtwork == true
+    ApplyAtlas(hover, useSelectedArtwork and variant.selected or variant.hover, variant)
     hover:Hide()
     return hover
 end
@@ -125,7 +126,9 @@ function Artwork.UpdateVariant(card, mask, hover, selected, height)
     if card.ztListArtworkVariant == variant.key then return false end
     ApplyAtlas(card, variant.normal, variant)
     ApplyAtlas(mask, variant.normal, variant)
-    if hover then ApplyAtlas(hover, variant.hover, variant) end
+    if hover then
+        ApplyAtlas(hover, hover.ztListArtworkUsesSelected and variant.selected or variant.hover, variant)
+    end
     if selected then ApplyAtlas(selected, variant.selected, variant) end
     card.ztListArtworkVariant = variant.key
     return true

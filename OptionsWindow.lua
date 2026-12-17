@@ -4,8 +4,8 @@ local WINDOW_NAME = 'zTweaksOptionsWindow'
 local MIN_WIDTH, MIN_HEIGHT = 560, 380
 local DEFAULT_WIDTH, DEFAULT_HEIGHT = 780, 600
 local SIDEBAR_WIDTH, SCROLLBAR_SPACE = 186, 24
-local SIDEBAR_ROW_HEIGHT, SIDEBAR_ROW_GAP = 30, 3
-local SIDEBAR_HOVER_ALPHA = .35
+local SIDEBAR_ROW_HEIGHT, SIDEBAR_ROW_GAP = 30, 0
+local SIDEBAR_HOVER_ALPHA = .38
 local SIDEBAR_GLOW_WIDTH, SIDEBAR_GLOW_ALPHA = 32, .85
 local SIDEBAR_GLOW_COLOR = {1, .8, .2}
 local SIDEBAR_SHADES = {{1, .05}, {.15, .13}}
@@ -484,14 +484,14 @@ end
 
 local function AddNavigation(entry)
     local row = CreateFrame('Button', nil, window.sidebarLayout.parent)
-    local card, mask = Artwork.CreateCard(row, 0, 1, SIDEBAR_ROW_HEIGHT - 2)
+    local card, mask = Artwork.CreateCard(row, 0, 0, SIDEBAR_ROW_HEIGHT)
     local shade = SIDEBAR_SHADES[#window.sidebarLayout.rows % 2 + 1]
     local tint = row:CreateTexture(nil, 'BACKGROUND', nil, -1)
     tint:SetAllPoints(card)
     tint:SetColorTexture(shade[1], shade[1], shade[1], shade[2])
     tint:AddMaskTexture(mask)
     row.selected = Artwork.CreateSelected(row, card)
-    row.hover = Artwork.CreateHover(row, card, SIDEBAR_HOVER_ALPHA)
+    row.hover = Artwork.CreateHover(row, card, SIDEBAR_HOVER_ALPHA, true)
     row:SetScript('OnEnter', function(self)
         self.hovered = true
         self.hover:SetShown(window.activeKey ~= entry.key)

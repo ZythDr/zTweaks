@@ -313,13 +313,29 @@ function CreateFrame(kind,name,parent,template)
         f.ItemButton=frame(name..'ItemButton',f);f.ItemButton:SetSize(32,32)
         f.ItemButton:SetScript('OnEnter',MerchantItemButton_OnEnter)
         f.ItemButton.UpdateTooltip=MerchantItemButton_OnEnter
-        f.ItemButton.IconQuestTexture=frame(nil,f.ItemButton);f.ItemButton.IconQuestTexture:SetSize(32,32);f.ItemButton.IconQuestTexture:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',0,0)
-        f.ItemButton.Icon=frame(nil,f.ItemButton);f.ItemButton.Icon:SetSize(30,30);f.ItemButton.Icon:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',1,-1);f.ItemButton.Icon:SetPoint('BOTTOMRIGHT',f.ItemButton,'BOTTOMRIGHT',-1,1)
-        f.ItemButton.IconBorder=frame(nil,f.ItemButton);f.ItemButton.IconBorder:SetSize(36,36);f.ItemButton.IconBorder:SetPoint('CENTER',f.ItemButton,'CENTER')
+        f.ItemButton.IconQuestTexture=frame(nil,f.ItemButton);f.ItemButton.IconQuestTexture.objectType='Texture';f.ItemButton.IconQuestTexture:SetSize(32,32);f.ItemButton.IconQuestTexture:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',0,0)
+        f.ItemButton.Icon=frame(nil,f.ItemButton);f.ItemButton.Icon.objectType='Texture';f.ItemButton.Icon:SetSize(30,30);f.ItemButton.Icon:SetPoint('TOPLEFT',f.ItemButton,'TOPLEFT',1,-1);f.ItemButton.Icon:SetPoint('BOTTOMRIGHT',f.ItemButton,'BOTTOMRIGHT',-1,1)
+        f.ItemButton.icon=f.ItemButton.Icon
+        f.ItemButton.Mask=frame(nil,f.ItemButton);f.ItemButton.Mask.objectType='MaskTexture'
+        f.ItemButton.Mask:SetAllPoints(f.ItemButton.Icon)
+        f.ItemButton.Icon:AddMaskTexture(f.ItemButton.Mask)
+        local createMaskTexture=f.ItemButton.CreateMaskTexture
+        f.ItemButton.maskTextureCreateCount=0
+        f.ItemButton.CreateMaskTexture=function(self,...)
+            self.maskTextureCreateCount=self.maskTextureCreateCount+1
+            return createMaskTexture(self,...)
+        end
+        f.ItemButton.IconBorder=frame(nil,f.ItemButton);f.ItemButton.IconBorder.objectType='Texture';f.ItemButton.IconBorder:SetSize(36,36);f.ItemButton.IconBorder:SetPoint('CENTER',f.ItemButton,'CENTER')
         f.ItemButton.Count=frame(nil,f.ItemButton);f.ItemButton.Stock=frame(nil,f.ItemButton)
         f.ItemButton:SetNormalTexture('merchant-normal');f.ItemButton.normalTexture:SetSize(64,64);f.ItemButton.normalTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
         f.ItemButton:SetPushedTexture('merchant-pushed');f.ItemButton.pushedTexture:SetSize(64,64);f.ItemButton.pushedTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
         f.ItemButton:SetHighlightTexture('merchant-highlight');f.ItemButton.highlightTexture:SetSize(64,64);f.ItemButton.highlightTexture:SetPoint('CENTER',f.ItemButton,'CENTER')
+        for _,texture in ipairs({f.ItemButton.normalTexture,f.ItemButton.pushedTexture,f.ItemButton.highlightTexture}) do texture.objectType='Texture' end
+        f.ItemButton.UnclassifiedBorder=frame(nil,f.ItemButton);f.ItemButton.UnclassifiedBorder.objectType='Texture'
+        f.ItemButton.regions={f.ItemButton.IconQuestTexture,f.ItemButton.Icon,f.ItemButton.Mask,f.ItemButton.IconBorder,
+            f.ItemButton.normalTexture,f.ItemButton.pushedTexture,f.ItemButton.highlightTexture,
+            f.ItemButton.UnclassifiedBorder}
+        function f.ItemButton:GetRegions() return table.unpack(self.regions) end
         f.ItemButton.Cooldown=frame(nil,f.ItemButton);f.ItemButton.Cooldown:SetSize(32,32);f.ItemButton.Cooldown:SetPoint('CENTER',f.ItemButton,'CENTER')
         f.ItemButton.Cooldown.Overlay=frame(nil,f.ItemButton.Cooldown);f.ItemButton.Cooldown.Overlay:SetSize(12,10);f.ItemButton.Cooldown.Overlay:SetPoint('BOTTOMRIGHT',f.ItemButton.Cooldown,'BOTTOMRIGHT',0,0)
         frame(name..'NameFrame',f);frame(name..'MoneyFrame',f)
@@ -570,7 +586,11 @@ function AltCurrencyFrame_Update() end
 function MoneyFrame_SetMaxDisplayWidth(money,width) money.maxDisplayWidth=width end
 function MoneyFrame_Update(name,value) _G[name].amount=value end
 function SetMoneyFrameColor() end
-function SetItemButtonTexture(b,t) b.texture=t end
+function SetItemButtonTexture(b,t)
+    b.texture=t
+    local icon=b.icon or b.Icon
+    if icon then icon:SetTexture(t) end
+end
 function SetItemButtonCount(b,n) b.count=n end
 function SetItemButtonStock(b,n) b.stock=n end
 function MerchantFrameItem_UpdateQuality(row)
@@ -669,7 +689,7 @@ date = os.date
 local ns={}
 local function load(file) local f=loadfile(root..'/'..file);assert(f,'Missing addon file: '..file);f('zTweaks',ns) end
 local function loadOptional(file) local f=loadfile(root..'/'..file);if f then f('zTweaks',ns) end end
-load('Core.lua');load('Libs/LibEditMode/namespaced.lua');loadOptional('Modules/EditModeVisibility.lua')
+load('Core.lua');load('Modules/QuestItems.lua');load('Libs/LibEditMode/namespaced.lua');loadOptional('Modules/EditModeVisibility.lua')
 local editModeLib={callbacks={},editing=false,currentLayout='Modern'}
 function editModeLib:AddFrame(f,callback,default,name)
     if self.throwOnAddFrame then error('simulated LibEditMode setup failure') end
@@ -737,6 +757,7 @@ test('Camelot TOC loads each file once in dependency order',function()
         assert(order[first] and order[second] and order[first]<order[second],first..' must load before '..second)
     end
     before('Modules/AddonCompartment.lua','Modules/AddonCompartmentOptions.lua')
+    before('Modules/QuestItems.lua','Modules/VendorList.lua')
     before('Modules/AddonCompartmentOptions.lua','Options.lua')
     before('Modules/WaylaidMaterials.lua','Modules/WaylaidCosts.lua')
     before('Modules/WaylaidCosts.lua','Options.lua')
@@ -1698,7 +1719,8 @@ test('zTweaks standalone options build lazily and preserve settings scope',funct
     eq(vendorNav.enabledGlow:IsShown(),true)
     eq(window.navigation.overview.enabledGlow,nil)
     eq(vendorNav:GetHighlightTexture(),nil)
-    eq(vendorNav.hover.atlas,'common-button-list-small-hover')
+    eq(vendorNav.hover.atlas,'common-button-list-small-selected')
+    near(vendorNav.hover:GetAlpha(),.38,'sidebar hover uses the translucent selected-state artwork')
     eq(vendorNav.selected.atlas,'common-button-list-small-selected')
     vendorNav.scripts.OnEnter(vendorNav)
     eq(vendorNav.hover:IsShown(),true)
@@ -3087,25 +3109,36 @@ test('standalone login creates no merchant rows until needed',function() eq(v.sc
 MerchantFrame:Show();event('MERCHANT_SHOW');MerchantFrame_Update();flush()
 test('merchant list viewport uses the requested expanded offset',function()
     local point,relative,relativePoint,x,y=v.scroll:GetPoint(1)
-    eq(point,'TOPLEFT');eq(relative,MerchantFrame);eq(relativePoint,'TOPLEFT');eq(x,11);eq(y,-70)
+    eq(point,'TOPLEFT');eq(relative,MerchantFrame);eq(relativePoint,'TOPLEFT');eq(x,9);eq(y,-70)
     point,relative,relativePoint,x,y=v.scroll:GetPoint(2)
     eq(point,'BOTTOMRIGHT');eq(relative,MerchantFrame);eq(relativePoint,'BOTTOMRIGHT');eq(x,-27);eq(y,86)
 end)
 test('compact list places the price beside a single-line item name',function()
     local row=v.rows[1];eq(row:GetHeight(),24);eq(row.Name.points[1][1],'LEFT');eq(row.Name.points[2][2],_G[row:GetName()..'MoneyFrame']);eq(row.ItemButton.Count:IsShown(),false)
-    local displayedIconSize=v.iconSize-2
+    local displayedIconSize=math.max(15,v.iconSize-7)
     eq(row.ItemButton:GetWidth(),displayedIconSize,'the icon has a small inset within its reserved row space')
     eq(row.ItemButton:GetHeight(),displayedIconSize,'the icon height leaves subtle top and bottom padding')
     eq(row.ItemButton.scale or 1,1,'the item button does not add a child scale transform')
-    near(row.ItemButton.Icon:GetWidth(),displayedIconSize * 30 / 32,'icon artwork preserves its original inset proportion')
-    local left,right,top,bottom=row.ItemButton.Icon:GetTexCoord()
-    near(left,1/64,'cropping removes one pixel of baked icon edging')
-    near(right,63/64,'cropping keeps the icon centered horizontally')
-    near(top,1/64,'cropping removes one pixel of baked icon edging')
-    near(bottom,63/64,'cropping keeps the icon centered vertically')
+    near(row.ItemButton.icon:GetWidth(),displayedIconSize * 42 / 32 - 4,
+        'the icon texture viewport fills the native frame interior')
+    local left,right,top,bottom=row.ItemButton.icon:GetTexCoord()
+    near(left,.08,'cropping trims the baked icon edge')
+    near(right,.92,'cropping keeps the icon centered horizontally')
+    near(top,.08,'cropping trims the baked icon edge')
+    near(bottom,.92,'cropping keeps the icon centered vertically')
+    eq(row.NativeIconBorder:GetAtlas(),'UI-Character-Info-StatTab')
+    near(row.NativeIconBorder:GetWidth(),displayedIconSize * 42 / 32,'native frame scales from its 42px atlas size')
+    eq(row.ItemButton.IconBorder:IsShown(),false,'the redundant inherited quality border is suppressed')
+    eq(row.ItemButton.UnclassifiedBorder:IsShown(),false,'unclassified inherited border artwork is suppressed')
+    near(row.ItemButton.IconQuestTexture:GetAlpha(),1,'the functional quest-start overlay is not suppressed')
+    eq(row.ItemButton:GetNormalTexture():IsShown(),false,'the inherited button frame is suppressed')
+    eq(row.ItemButton:GetHighlightTexture().allPoints,row.ItemButton,'native hover state is retained as a flat overlay')
+    eq(row.ItemButton:GetPushedTexture().allPoints,row.ItemButton,'native press state is retained as a flat overlay')
+    eq(row.ItemButton.maskTextureCreateCount,0,'icon setup does not create another mask')
+    eq(#row.ItemButton.icon.masks,1,'the inherited icon mask is the only attached mask')
+    eq(row.ItemButton.icon.masks[1],row.ItemButton.Mask,'the inherited Blizzard mask remains attached')
+    eq(row.ItemButton.Mask.allPoints,row.ItemButton.icon,'the inherited mask follows the enlarged viewport')
     near(row.ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'quest overlay follows the resized icon')
-    near(row.ItemButton.IconBorder:GetWidth(),36 * displayedIconSize / 32,'quality border follows the resized icon')
-    near(row.ItemButton:GetNormalTexture():GetWidth(),64 * displayedIconSize / 32,'native button artwork preserves its proportions')
     near(row.ItemButton.Cooldown:GetWidth(),displayedIconSize,'nested button frames follow the resized icon')
     near(row.ItemButton.Cooldown.Overlay:GetWidth(),12 * displayedIconSize / 32,'nested button artwork keeps its scale')
 end)
@@ -3337,6 +3370,11 @@ test('shared list artwork selects native variants and slices corners consistentl
     eq(artwork.UpdateVariant(card,mask,hover,selected,49),false,'same size family avoids redundant atlas writes')
     eq(artwork.UpdateVariant(card,mask,hover,selected,60),true)
     eq(card:GetAtlas(),'common-button-list-large')
+    local selectedHover=artwork.CreateHover(host,card,.48,true)
+    eq(selectedHover:GetAtlas(),'common-button-list-large-selected')
+    eq(artwork.UpdateVariant(card,mask,selectedHover,selected,45),true)
+    eq(selectedHover:GetAtlas(),'common-button-list-mid2-selected',
+        'a selected-state hover overlay follows the resized artwork variant')
 end)
 
 test('vendor hover highlight covers the row background and resets when rows are reused',function()
@@ -3374,10 +3412,10 @@ test('vendor hover highlight covers the row background and resets when rows are 
     eq(highlight:GetParent(),row,'hover highlight is layered with the full row background')
     eq(highlight.drawLayer,'BACKGROUND')
     eq(highlight.drawSubLevel,2,'hover overlay draws above static and animated item tints')
-    eq(highlight:GetAtlas(),'common-button-list-small-hover')
+    eq(highlight:GetAtlas(),'common-button-list-small-selected')
     eq(highlight.atlasUseSize,false,'hover art follows row bounds instead of native dimensions')
     eq(highlight.blendMode,'BLEND')
-    near(highlight:GetAlpha(),0.90,'the native golden hover artwork uses the specified opacity')
+    near(highlight:GetAlpha(),0.48,'the selected artwork is translucent enough to preserve semantic colors')
     eq(highlight.allPoints,card,'idle and hover artwork share identical inset bounds')
     eq(highlight.color,nil,'the obsolete uniform white overlay is removed')
     eq(highlight:IsShown(),false,'pooled rows begin without a stale hover overlay')
@@ -3396,7 +3434,7 @@ test('vendor hover highlight covers the row background and resets when rows are 
         row.scripts.OnEnter(row)
         eq(highlight:IsShown(),true,label..' uses the same full-row hover overlay')
         eq(row.StatusArtwork,card,label..' reuses its native idle card')
-        eq(highlight:GetAtlas(),'common-button-list-small-hover',label..' uses the native hover card')
+        eq(highlight:GetAtlas(),'common-button-list-small-selected',label..' uses the native selected card')
         local function CheckGradient(texture,multiplier,opacity)
             local direction,bottom,top=table.unpack(texture.gradient)
             eq(direction,'VERTICAL')
@@ -3412,7 +3450,7 @@ test('vendor hover highlight covers the row background and resets when rows are 
         if not unusable and (favorite or reagent or tracked) then
             CheckGradient(row.ItemTint,0.65,(reagent or tracked) and settings.reagentHighlightOpacity or settings.favoriteHighlightOpacity)
         else eq(row.ItemTint:IsShown(),false) end
-        near(highlight:GetAlpha(),0.90,label..' retains the native hover opacity')
+        near(highlight:GetAlpha(),0.48,label..' retains the selected-art hover opacity')
         if unusable then
             eq(row.ItemTint:IsShown(),false,'the unusable tint takes priority')
             if favorite then eq(row.FavoriteStar.Icon:GetAtlas(),'tradeskills-star') end
@@ -3607,6 +3645,464 @@ test('vendor favorites resolve late item links and skip currency rows',function(
     GetMerchantItemLink=originalLink
     event('GET_ITEM_INFO_RECEIVED',1,true);flush()
     eq(v.rows[1].favoriteItemID,1)
+end)
+test('shared quest consumers register Questie callbacks once and stop listening when unused',function()
+    local oldQuestie=Questie
+    local service=ns.QuestItems
+    local readyCallback, questCallback, readyRegistrations, updateRegistrations
+    readyRegistrations, updateRegistrations=0,0
+    Questie={API={isReady=false,
+        RegisterOnReady=function(callback) readyRegistrations=readyRegistrations+1;readyCallback=callback end,
+        RegisterForQuestUpdates=function(callback) updateRegistrations=updateRegistrations+1;questCallback=callback end}}
+    local consumer='questItemsCallbackTest'
+    service:RegisterConsumer(consumer,function() end)
+    service:SetConsumerActive('vendorList',false)
+    service:SetConsumerActive('lootFeed',false)
+    local function hasQuestListener()
+        for _,candidate in ipairs(frames) do
+            if candidate.scripts.OnEvent and candidate.events.QUEST_LOG_UPDATE then return true end
+        end
+        return false
+    end
+    eq(hasQuestListener(),false,'no quest event work runs when both feature consumers are inactive')
+    service:SetConsumerActive('vendorList',true)
+    eq(hasQuestListener(),true,'Vendor List can activate the shared quest service by itself')
+    service:SetConsumerActive('vendorList',false)
+    service:SetConsumerActive('lootFeed',true)
+    eq(hasQuestListener(),true,'Loot Feed can activate the shared quest service by itself')
+    service:SetConsumerActive('lootFeed',false)
+    eq(hasQuestListener(),false,'the shared quest listener stops after both feature consumers deactivate')
+    service:SetConsumerActive(consumer,true)
+    service:SetConsumerActive(consumer,false)
+    service:SetConsumerActive(consumer,true)
+    eq(readyRegistrations,1,'Questie readiness is subscribed only once')
+    eq(updateRegistrations,1,'Questie quest updates are subscribed only once')
+    assert(type(readyCallback)=='function' and type(questCallback)=='function')
+    service:SetConsumerActive(consumer,false)
+    eq(hasQuestListener(),false,'the shared quest listener unregisters when neither consumer needs quest updates')
+    Questie=oldQuestie
+    service:SetConsumerActive('vendorList',v and v.active or false)
+    service:SetConsumerActive('lootFeed',ns.LootFeed and ns.LootFeed.active or false)
+end)
+
+test('shared quest refresh reuses a snapshot requested before its queued callback',function()
+    local oldQuestLog=C_QuestLog
+    local scans=0
+    C_QuestLog={
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=89002,isHeader=false} end,
+        GetQuestObjectives=function()
+            scans=scans+1
+            return {{type='item',itemID=90103,text='Final Candle: 1/2',finished=false,numFulfilled=1,numRequired=2}}
+        end,
+    }
+    local service=ns.QuestItems
+    service:SetConsumerActive('vendorList',false)
+    service:SetConsumerActive('lootFeed',false)
+    local consumer='questItemsCoalescingTest'
+    service:RegisterConsumer(consumer,function() end)
+    service.cache=nil
+    service:SetConsumerActive(consumer,true)
+    service:GetSnapshot()
+    scans=0
+    event('QUEST_LOG_UPDATE')
+    eq(scans,0,'the invalidation queues the shared rescan')
+    service:GetSnapshot()
+    eq(scans,1,'an immediate consumer read builds the fresh snapshot once')
+    flush()
+    eq(scans,1,'the queued refresh reuses that snapshot instead of rescanning objectives')
+    service:SetConsumerActive(consumer,false)
+    C_QuestLog=oldQuestLog
+    service.cache=nil
+end)
+
+test('shared quest index distinguishes vendor needs from recently fulfilled loot items',function()
+    local oldQuestLog, oldQuestie = C_QuestLog, Questie
+    local service = assert(ns.QuestItems, 'shared quest item service must be loaded')
+    Questie = nil
+    C_QuestLog = {
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=89001,isHeader=false,isComplete=false} end,
+        GetQuestObjectives=function()
+            return {
+                {type='item',itemID=90101,text='Silverleaf: 2/5',finished=false,numFulfilled=2,numRequired=5},
+                {type='item',itemID=90102,text='Holy Candle: 5/5',finished=true,numFulfilled=5,numRequired=5},
+            }
+        end,
+        GetQuestRequiredItems=function()
+            return {{itemID=90101},{itemID=90102}}
+        end,
+    }
+    service:Invalidate('test')
+    flush()
+    local first = service:GetSnapshot()
+    local second = service:GetSnapshot()
+    eq(first,second,'both modules should reuse one lazily built quest snapshot')
+    local vendorIDs = service:GetOutstandingItemIDs()
+    eq(vendorIDs[90101],true,'outstanding collection objectives are vendor candidates')
+    eq(vendorIDs[90102],nil,'fulfilled objectives are not vendor candidates')
+    eq(service:IsLootQuestItem(90102,'Holy Candle',false),true,
+        'Loot Feed retains the final fulfilled objective item while its quest remains active')
+    eq(service:IsLootQuestItem(77777,'Ordinary Item',false),false)
+    C_QuestLog, Questie = oldQuestLog, oldQuestie
+    service:Invalidate('test-restore')
+end)
+
+test('shared quest index uses per-quest Blizzard fallback when Questie data is partial or not ready',function()
+    local oldQuestLog, oldQuestie, oldLoader = C_QuestLog, Questie, QuestieLoader
+    local service = ns.QuestItems
+    Questie = {API={isReady=true}}
+    QuestieLoader = {ImportModule=function(_, name)
+        if name=='ActiveQuests' then return {GetAll=function() return {
+            [88001]={quest={ObjectiveData={[1]={Type='item',Id=99201,Text='Questie Candle'}}}},
+        } end} end
+        if name=='QuestLogCache' then return {TryGetQuest=function(id)
+            if id==88001 then return {isComplete=0,objectives={[1]={type='item',finished=false,numFulfilled=0,numRequired=1}}} end
+        end} end
+        if name=='QuestieDB' then return {IsComplete=function() return 0 end} end
+    end}
+    C_QuestLog = {
+        GetNumQuestLogEntries=function() return 2 end,
+        GetInfo=function(index) return {questID=index==1 and 88001 or 88002,isHeader=false} end,
+        GetQuestObjectives=function(questID)
+            if questID==88001 then return nil end
+            return {{type='item',itemID=99202,text='Blizzard Candle: 0/2',finished=false,numFulfilled=0,numRequired=2}}
+        end,
+    }
+    service.cache=nil
+    local vendorIDs=service:GetOutstandingItemIDs()
+    eq(vendorIDs[99201],true,'Questie resolves one quest whose native objectives are not loaded')
+    eq(vendorIDs[99202],true,'a second quest still uses native data when missing from Questie')
+
+    local importCount=0
+    Questie.API.isReady=false
+    QuestieLoader={ImportModule=function() importCount=importCount+1;error('Questie must wait for API readiness') end}
+    C_QuestLog={
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=88003,isHeader=false} end,
+        GetQuestObjectives=function() return {{type='item',itemID=99203,text='Ready Fallback: 0/1',finished=false,numFulfilled=0,numRequired=1}} end,
+    }
+    service.cache=nil
+    eq(service:GetOutstandingItemIDs()[99203],true,'native objectives work while Questie is still initializing')
+    eq(importCount,0,'Questie internals are not read before API readiness')
+    C_QuestLog, Questie, QuestieLoader = oldQuestLog, oldQuestie, oldLoader
+    service.cache=nil
+end)
+
+test('shared loot classification retains Kerzo active-quest matching and recent turn-ins',function()
+    local oldQuestLog, oldKerzo = C_QuestLog, KerzosQuestLog
+    local service = ns.QuestItems
+    local questID, itemID = 88004, 99204
+    C_QuestLog={
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=questID,isHeader=false} end,
+        GetQuestObjectives=function() return {{type='item',itemID=itemID,text='Candle: 1/1',finished=true,numFulfilled=1,numRequired=1}} end,
+    }
+    KerzosQuestLog={Questie={ObtenerMisionesDeObjeto=function(_, id)
+        if id==99205 then return {questID} end
+        if id==99206 then return {questID+1} end
+    end}}
+    service.cache=nil
+    eq(service:IsLootQuestItem(99205,'Related Quest Item',false),true,'Kerzo related-quest data is limited to active quests')
+    eq(service:IsLootQuestItem(99206,'Unrelated Item',false),false,'inactive Kerzo quest associations do not classify loot')
+    eq(service:IsLootQuestItem(itemID,'Candle',false),true,'fulfilled objectives remain Loot Feed candidates')
+
+    local testConsumer='questItemsRecentTurnInTest'
+    service:RegisterConsumer(testConsumer,function() end)
+    service:SetConsumerActive(testConsumer,true)
+    service.cache=nil
+    service:GetSnapshot()
+    C_QuestLog.GetNumQuestLogEntries=function() return 0 end
+    C_QuestLog.GetInfo=function() return nil end
+    event('QUEST_TURNED_IN',questID)
+    flush()
+    eq(service:IsLootQuestItem(itemID,'Candle',false),true,'recently fulfilled items survive a turn-in refresh briefly')
+    service:SetConsumerActive(testConsumer,false)
+    C_QuestLog, KerzosQuestLog = oldQuestLog, oldKerzo
+    service.cache=nil
+end)
+
+test('shared quest data requests have bounded retries and recover after data arrives',function()
+    local oldQuestLog = C_QuestLog
+    local requests, loaded = 0, false
+    C_QuestLog={
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=88007,isHeader=false} end,
+        GetQuestObjectives=function()
+            if loaded then return {{type='item',itemID=99207,text='Loaded Candle: 0/1',finished=false,numFulfilled=0,numRequired=1}} end
+        end,
+        RequestLoadQuestByID=function() requests=requests+1 end,
+    }
+    local service=ns.QuestItems
+    local consumer='questItemsBoundedRetryTest'
+    service:RegisterConsumer(consumer,function() end)
+    service:SetConsumerActive(consumer,true)
+    service.cache=nil
+    service:GetSnapshot()
+    service.cache=nil;service:GetSnapshot()
+    service.cache=nil;service:GetSnapshot()
+    eq(requests,2,'failed quest data requests stop after the configured retry limit')
+    event('QUEST_DATA_LOAD_RESULT',88007,true)
+    flush()
+    eq(requests,2,'a successful callback without objective data cannot restart an endless request loop')
+    loaded=true
+    service.cache=nil
+    eq(service:GetOutstandingItemIDs()[99207],true,'a later successful read recovers without a separate quest database')
+    service:SetConsumerActive(consumer,false)
+    C_QuestLog=oldQuestLog
+    service.cache=nil
+end)
+
+test('unrelated quest progress does not notify Vendor List or Loot Feed consumers',function()
+    local oldQuestLog=C_QuestLog
+    local service=ns.QuestItems
+    local monsterProgress=0
+    C_QuestLog={
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=88008,isHeader=false} end,
+        GetQuestObjectives=function() return {
+            {type='item',itemID=99208,text='Shared Candle: 1/4',finished=false,numFulfilled=1,numRequired=4},
+            {type='monster',text='Wolf slain: '..monsterProgress..'/3',finished=false,numFulfilled=monsterProgress,numRequired=3},
+        } end,
+    }
+    local callbacks,consumer=0,'questItemsUnrelatedProgressTest'
+    service:RegisterConsumer(consumer,function() callbacks=callbacks+1 end)
+    service.cache=nil
+    service:SetConsumerActive(consumer,true)
+    service:GetSnapshot()
+    monsterProgress=1
+    event('QUEST_LOG_CRITERIA_UPDATE',88008,2)
+    flush()
+    eq(callbacks,0,'monster-only progress leaves shared item classifications unchanged')
+    service:SetConsumerActive(consumer,false)
+    C_QuestLog=oldQuestLog
+    service.cache=nil
+end)
+
+test('vendor quest lookup prefers Questie item IDs and falls back to Blizzard objective names',function()
+    local oldLoader, oldQuestLog, oldQuestie = QuestieLoader, C_QuestLog, Questie
+    local oldQuestIDs, oldObjectiveIDs, oldNames = v.questItemIDs, v.questObjectiveItemIDs, v.questObjectiveNames
+    local cache = {
+        [7001] = {objectives = {
+            [1] = {type='item', finished=false, numFulfilled=1, numRequired=5},
+            [2] = {type='item', finished=true, numFulfilled=3, numRequired=3},
+            [3] = {type='item', finished=false, numFulfilled=0, numRequired=0},
+        }},
+    }
+    local active = {
+        [7001] = {quest={ObjectiveData={
+            [1]={Type='item',Id=17}, [2]={Type='item',Id=18}, [3]={Type='item',Id=20},
+        }}}
+    }
+    local completion=0
+    QuestieLoader = {ImportModule=function(_, name)
+        if name=='ActiveQuests' then return {GetAll=function() return active end} end
+        if name=='QuestLogCache' then return {TryGetQuest=function(id) return cache[id] end} end
+        if name=='QuestieDB' then return {IsComplete=function() return completion end} end
+    end}
+    Questie = {API={isReady=true}}
+    C_QuestLog = nil
+    ns.QuestItems:Invalidate('test-questie')
+    v:UpdateQuestItemLookup(true)
+    eq(v.questItemIDs[17],true,'Questie objective data maps the exact outstanding item ID')
+    eq(v.questItemIDs[18],nil,'completed item objectives are excluded')
+    eq(v.questItemIDs[20],nil,'zero-count objectives are not treated as outstanding')
+    completion=1
+    ns.QuestItems:Invalidate('test-questie-complete')
+    v:UpdateQuestItemLookup(true)
+    eq(v.questItemIDs[17],nil,'items from completed quests awaiting turn-in are excluded')
+
+    QuestieLoader = nil
+    C_QuestLog = {
+        GetNumQuestLogEntries=function() return 1 end,
+        GetInfo=function() return {questID=7002,isHeader=false,isComplete=false} end,
+        IsComplete=function() return false end,
+        GetQuestObjectives=function()
+            return {
+                {type='item',finished=false,numFulfilled=1,numRequired=5,text='Item 19: 1/5'},
+                {type='item',finished=false,numFulfilled=0,numRequired=1,text='Shared Name: 0/1'},
+            }
+        end,
+    }
+    Questie = nil
+    ns.QuestItems:Invalidate('test-blizzard-fallback')
+    v:UpdateQuestItemLookup(true)
+    eq(v.questItemIDs[19],true,'the Blizzard fallback uses an exact, unambiguous objective item name')
+    eq(v.questItemIDs[17],nil,'fallback results replace stale Questie results')
+
+    local oldMerchantInfo=C_MerchantFrame.GetItemInfo
+    C_MerchantFrame.GetItemInfo=function(index)
+        local info=oldMerchantInfo(index)
+        if index==20 or index==21 then info.name='Shared Name' end
+        return info
+    end
+    v.questRequirementsReady=false
+    v:CollectEntries(true)
+    eq(v.questItemIDs[20],nil,'ambiguous item names are ignored by the fallback')
+    eq(v.questItemIDs[21],nil,'both ambiguous merchant rows stay unmarked')
+    C_MerchantFrame.GetItemInfo=oldMerchantInfo
+
+    QuestieLoader, C_QuestLog, Questie = oldLoader, oldQuestLog, oldQuestie
+    ns.QuestItems:Invalidate('test-restore')
+    v.questRequirementsReady = false
+    v:CollectEntries(true)
+    v.questItemIDs, v.questObjectiveItemIDs, v.questObjectiveNames = oldQuestIDs, oldObjectiveIDs, oldNames
+end)
+test('vendor quest tint and sorting stay independent and quest state wins color precedence',function()
+    local settings=ns:GetSettings('vendorList')
+    local oldValues={prioritizeQuestItems=settings.prioritizeQuestItems,
+        prioritizeFavorites=settings.prioritizeFavorites,
+        prioritizeSelectedReagents=settings.prioritizeSelectedReagents,
+        prioritizeTrackedReagents=settings.prioritizeTrackedReagents,
+        favoritesOnly=settings.favoritesOnly,hideUnusable=settings.hideUnusable,
+        hideSoldOut=settings.hideSoldOut,filterProfessions=settings.filterProfessions,
+        filterClasses=settings.filterClasses,questHighlightOpacity=settings.questHighlightOpacity}
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldQuestIDs,oldSelected,oldTracked=v.questItemIDs,v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldSearch=v.searchBox:GetText()
+
+    settings.prioritizeQuestItems=true;settings.prioritizeFavorites=false
+    settings.prioritizeSelectedReagents=true;settings.prioritizeTrackedReagents=false
+    settings.favoritesOnly=false;settings.hideUnusable=false;settings.hideSoldOut=false
+    settings.filterProfessions=false;settings.filterClasses=false
+    zTweaksCharDB.vendorFavorites={[17]=true}
+    v.questItemIDs={[17]=true}
+    v.selectedRecipeReagents={[16]=true,[17]=true};v.trackedRecipeReagents={}
+    v.searchBox:SetText('')
+    v:BuildVisibleEntries()
+    eq(v.visibleEntries[1].itemID,17,'quest items lead selected reagents and favorites')
+    v:RenderEntry(v.rows[1],v.visibleEntries[1],1)
+    near(v.rows[1].ItemTint.gradient[3].r,settings.questHighlightColor[1],
+        'quest coloring takes precedence over reagent and favorite coloring')
+    near(v.rows[1].ItemTint.gradient[3].a,settings.questHighlightOpacity)
+
+    local ordered=v.visibleEntries
+    settings.questHighlightOpacity=0
+    v:RenderEntry(v.rows[1],v.visibleEntries[1],1)
+    eq(v.questItemIDs[17],true,'zero visual opacity does not disable quest detection')
+    eq(v.rows[1].ItemTint:IsShown(),false,'zero quest opacity removes only the tint')
+    eq(v.visibleEntries,ordered,'opacity changes do not alter sorting')
+
+    settings.prioritizeQuestItems=false
+    v:BuildVisibleEntries()
+    eq(v.visibleEntries[1].itemID,16,'disabling quest priority restores existing reagent order')
+    assert(v.questItemIDs[17],'quest coloring remains enabled with sorting disabled')
+
+    settings.prioritizeQuestItems=oldValues.prioritizeQuestItems
+    settings.prioritizeFavorites=oldValues.prioritizeFavorites
+    settings.prioritizeSelectedReagents=oldValues.prioritizeSelectedReagents
+    settings.prioritizeTrackedReagents=oldValues.prioritizeTrackedReagents
+    settings.favoritesOnly=oldValues.favoritesOnly;settings.hideUnusable=oldValues.hideUnusable
+    settings.hideSoldOut=oldValues.hideSoldOut;settings.filterProfessions=oldValues.filterProfessions
+    settings.filterClasses=oldValues.filterClasses;settings.questHighlightOpacity=oldValues.questHighlightOpacity
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    v.questItemIDs,v.selectedRecipeReagents,v.trackedRecipeReagents=oldQuestIDs,oldSelected,oldTracked
+    v.searchBox:SetText(oldSearch or '')
+    v:Refresh(true);flush()
+end)
+test('vendor already-known state uses localized merchant tooltip data without profession APIs',function()
+    local oldCount, oldItemInfo, oldItemLink = GetMerchantNumItems, C_MerchantFrame.GetItemInfo, GetMerchantItemLink
+    local oldMerchantTooltip, oldHyperlink = C_TooltipInfo.GetMerchantItem, C_TooltipInfo.GetHyperlink
+    local oldInstant, oldSpell = C_Item.GetItemInfoInstant, C_Item.GetItemSpell
+    local oldRecipeInfo, oldKnownText = C_TradeSkillUI.GetRecipeInfo, ITEM_SPELL_KNOWN
+    local oldUsageType = Enum.TooltipDataLineType and Enum.TooltipDataLineType.UsageRequirement
+    local settings = ns:GetSettings('vendorList')
+    local oldFilterClasses, oldFilterProfessions = settings.filterClasses, settings.filterProfessions
+    local oldProfessions = knownProfessions[1]
+    knownProfessions[1], knownProfessions[101] = 101, 'Alchemy'
+    settings.filterClasses, settings.filterProfessions = false, false
+    GetMerchantNumItems = function() return 2 end
+    C_MerchantFrame.GetItemInfo = function(index)
+        return {name='Recipe '..index, texture=index, price=1, stackCount=1, numAvailable=-1,
+            isPurchasable=true, isUsable=index ~= 1}
+    end
+    GetMerchantItemLink = function(index) return 'item:'..(97000 + index) end
+    C_Item.GetItemInfoInstant = function(itemID)
+        return itemID, 'Recipe', 'Alchemy', '', 456, 9, 1
+    end
+    C_Item.GetItemSpell = nil
+    C_TradeSkillUI.GetRecipeInfo = nil
+    ITEM_SPELL_KNOWN = 'Bereits erlernt'
+    Enum.TooltipDataLineType = Enum.TooltipDataLineType or {}
+    Enum.TooltipDataLineType.UsageRequirement = 44
+    local merchantScans = 0
+    C_TooltipInfo.GetMerchantItem = function(index)
+        merchantScans = merchantScans + 1
+        if index == 1 then
+            return {lines={{type=44, leftText=ITEM_SPELL_KNOWN}}}
+        end
+        return {lines={{type=44, leftText='Requires Alchemy'}}}
+    end
+    C_TooltipInfo.GetHyperlink = function(link)
+        return {lines={{leftText='Recipe tooltip without merchant known status '..link}}}
+    end
+
+    v:CollectEntries(true)
+    flush();flush()
+    v:RefreshKnownItemStates()
+    eq(merchantScans, 2, 'merchant tooltip data is scanned once per recipe item')
+    eq(v:IsKnownRecipeItem(97001), true, 'localized structured known marker is detected without profession recipe APIs')
+    eq(v:IsKnownRecipeItem(97002), false, 'a complete tooltip without the marker is classified as not known')
+    eq(v.entries[1].alreadyKnown, true, 'known status is copied to merchant entries with filtering disabled')
+    eq(v:GetRowStyle({alreadyKnown=true, info={isUsable=false, isPurchasable=true}}, 1), 'normal',
+        'known items are not given the generic unusable style')
+
+    C_Item.GetItemInfoInstant, C_Item.GetItemSpell = oldInstant, oldSpell
+    C_TradeSkillUI.GetRecipeInfo, ITEM_SPELL_KNOWN = oldRecipeInfo, oldKnownText
+    if oldUsageType == nil then Enum.TooltipDataLineType.UsageRequirement = nil
+    else Enum.TooltipDataLineType.UsageRequirement = oldUsageType end
+    C_TooltipInfo.GetMerchantItem, C_TooltipInfo.GetHyperlink = oldMerchantTooltip, oldHyperlink
+    GetMerchantNumItems, C_MerchantFrame.GetItemInfo, GetMerchantItemLink = oldCount, oldItemInfo, oldItemLink
+    settings.filterClasses, settings.filterProfessions = oldFilterClasses, oldFilterProfessions
+    knownProfessions[1], knownProfessions[101] = oldProfessions, nil
+    v:CollectEntries(true);flush()
+end)
+test('vendor known-item scans retry incomplete tooltip data and invalidate while closed',function()
+    local oldCount,oldInfo,oldLink=GetMerchantNumItems,C_MerchantFrame.GetItemInfo,GetMerchantItemLink
+    local oldInstant,oldGetItemInfo=C_Item.GetItemInfoInstant,C_Item.GetItemInfo
+    local oldMerchantTooltip,oldHyperlink=C_TooltipInfo.GetMerchantItem,C_TooltipInfo.GetHyperlink
+    local oldKnownText=ITEM_SPELL_KNOWN
+    local oldActive,oldMerchantShown=v.active,MerchantFrame:IsShown()
+    local itemID=97011
+    GetMerchantNumItems=function() return 1 end
+    C_MerchantFrame.GetItemInfo=function() return {name='Recipe Retry',texture=1,price=1,stackCount=1,
+        numAvailable=-1,isPurchasable=true,isUsable=false} end
+    GetMerchantItemLink=function() return 'item:'..itemID end
+    C_Item.GetItemInfoInstant=function() return itemID,'Recipe','Alchemy','',456,9,1 end
+    C_Item.GetItemInfo=function() return 'Recipe Retry' end
+    ITEM_SPELL_KNOWN='Already Known'
+    C_TooltipInfo.GetMerchantItem=function() return nil end
+    C_TooltipInfo.GetHyperlink=function() return nil end
+    ns.VendorFilters.ruleCache[itemID]=nil
+    ns.VendorFilters:QueueKnownScans({{itemID=itemID,link='item:'..itemID,index=1}})
+    flush()
+    local rules=ns.VendorFilters.ruleCache[itemID]
+    eq(rules.knownScanComplete,nil,'an unavailable tooltip remains unknown rather than being cached false')
+    eq(rules.knownScanAttempts,1,'the first incomplete tooltip is attempted once')
+
+    MerchantFrame:Show();v.active=true
+    local merchantTooltipCalls=0
+    C_TooltipInfo.GetMerchantItem=function()
+        merchantTooltipCalls=merchantTooltipCalls+1
+        return {lines={{leftText=ITEM_SPELL_KNOWN}}}
+    end
+    ns.VendorFilters:RetryKnownScanForItem(itemID,1)
+    flush()
+    eq(merchantTooltipCalls,1,'the retry inspects the merchant tooltip once')
+    eq(ns.VendorFilters:GetKnownItemState(itemID),true,'a later merchant tooltip retry detects the known marker')
+
+    rules.knownStatus,rules.knownScanComplete=true,true
+    v.active=false;MerchantFrame:Hide()
+    event('NEW_RECIPE_LEARNED')
+    eq(rules.knownScanComplete,nil,'learning events invalidate known cache even while the merchant is closed')
+
+    v.active=oldActive
+    MerchantFrame:SetShown(oldMerchantShown)
+    GetMerchantNumItems,C_MerchantFrame.GetItemInfo,GetMerchantItemLink=oldCount,oldInfo,oldLink
+    C_Item.GetItemInfoInstant,C_Item.GetItemInfo=oldInstant,oldGetItemInfo
+    C_TooltipInfo.GetMerchantItem,C_TooltipInfo.GetHyperlink=oldMerchantTooltip,oldHyperlink
+    ITEM_SPELL_KNOWN=oldKnownText
+    v:CollectEntries(true);flush()
 end)
 test('vendor knowledge tracks unfiltered stock and survives character changes',function()
     local originalInfo, originalLink = C_MerchantFrame.GetItemInfo, GetMerchantItemLink
@@ -4036,7 +4532,10 @@ test('vendor reorder animation coordinates simultaneous and mixed-direction prio
         eq(proxy.ItemButton:GetWidth(),displayedIconSize,'pooled proxy button width follows the inset icon size')
         eq(proxy.ItemButton:GetHeight(),displayedIconSize,'pooled proxy button height follows the inset icon size')
         eq(proxy.ItemButton.scale or 1,1,'pooled proxy buttons avoid independent scaling')
+        eq(proxy.ItemButton.maskTextureCreateCount,0,'pooled proxies do not create an extra icon mask')
+        eq(#proxy.ItemButton.icon.masks,1,'pooled proxies retain only the inherited icon mask')
         near(proxy.ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'pooled proxy quest overlay follows the icon size')
+        eq(proxy.ItemButton.Mask.allPoints,proxy.ItemButton.icon,'the inherited mask tracks proxy icon geometry')
     end
     v.scroll:SetWidth(oldScrollWidth+60)
     local reusedProxy=v:GetReorderProxy()
@@ -4891,10 +5390,15 @@ test('vendor highlight controls update colors and opacity without reordering',fu
     local oldPicker, oldCount = ColorPickerFrame,count
     local oldFavorites = zTweaksCharDB.vendorFavorites
     local oldSelected, oldTracked = v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldQuestIDs, oldKnownState = v.questItemIDs, v.entries[2].alreadyKnown
     local settings = ns:GetSettings('vendorList')
     local favoriteColor, favoriteOpacity = settings.favoriteHighlightColor,settings.favoriteHighlightOpacity
     local reagentColor, reagentOpacity = settings.reagentHighlightColor,settings.reagentHighlightOpacity
+    local knownColor, knownOpacity = settings.knownHighlightColor,settings.knownHighlightOpacity
+    local questColor, questOpacity = settings.questHighlightColor,settings.questHighlightOpacity
     local info, picked
+    eq(settings.prioritizeQuestItems,true,'quest-item sorting is enabled by default')
+    assert(zTweaksVendorPrioritizeQuestItems,'Vendor List exposes the independent quest-priority checkbox')
     ColorPickerFrame=frame('ColorPickerFrame',UIParent)
     ColorPickerFrame:Hide()
     ColorPickerFrame.SetupColorPickerAndShow=function(self,value) info=value;self:Show() end
@@ -4939,13 +5443,126 @@ test('vendor highlight controls update colors and opacity without reordering',fu
     zTweaksVendorReagentHighlightOpacity:SetValue(.65)
     eq(v.rows[1].ItemTint:IsShown(),true)
     near(v.rows[1].ItemTint.gradient[3].a,.65)
+
+    v.questItemIDs={[2]=true};v:RefreshItemHighlights()
+    near(v.rows[2].ItemTint.gradient[3].r,settings.questHighlightColor[1],
+        'the required-quest swatch is used by matching vendor items')
+    Pick(zTweaksVendorQuestHighlightSwatch,{.7,.6,.1})
+    near(v.rows[2].ItemTint.gradient[3].r,.7)
+    zTweaksVendorQuestHighlightOpacity:SetValue(0)
+    eq(v.rows[2].ItemTint:IsShown(),false,'zero quest opacity hides its tint')
+    eq(v.questItemIDs[2],true,'zero quest opacity leaves matching active')
+    zTweaksVendorQuestHighlightOpacity:SetValue(questOpacity)
+
+    v.questItemIDs={};v.entries[2].alreadyKnown=true;v:RefreshItemHighlights()
+    near(v.rows[2].ItemTint.gradient[3].r,settings.knownHighlightColor[1],
+        'known-item coloring applies to the pooled merchant row')
+    Pick(zTweaksVendorKnownHighlightSwatch,{.2,.7,.3})
+    near(v.rows[2].ItemTint.gradient[3].r,.2)
+    zTweaksVendorKnownHighlightOpacity:SetValue(.42)
+    near(v.rows[2].ItemTint.gradient[3].a,.42)
     ns:SetSetting('vendorList','favoriteHighlightColor',favoriteColor)
     ns:SetSetting('vendorList','favoriteHighlightOpacity',favoriteOpacity)
     ns:SetSetting('vendorList','reagentHighlightColor',reagentColor)
     ns:SetSetting('vendorList','reagentHighlightOpacity',reagentOpacity)
+    ns:SetSetting('vendorList','knownHighlightColor',knownColor)
+    ns:SetSetting('vendorList','knownHighlightOpacity',knownOpacity)
+    ns:SetSetting('vendorList','questHighlightColor',questColor)
+    ns:SetSetting('vendorList','questHighlightOpacity',questOpacity)
     ColorPickerFrame:Hide()
     ColorPickerFrame,count,zTweaksCharDB.vendorFavorites=oldPicker,oldCount,oldFavorites
     v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    v.questItemIDs,v.entries[2].alreadyKnown=oldQuestIDs,oldKnownState
+    v:Refresh(true)
+end)
+test('Vendor List quest highlight styles update row tint and pooled icon glow',function()
+    ns:OpenOptions('vendorList')
+    local settings=ns:GetSettings('vendorList')
+    local styleDropdown=zTweaksVendorQuestHighlightStyle
+    local glowOpacity=zTweaksVendorQuestIconGlowOpacity
+    local rowOpacity=zTweaksVendorQuestHighlightOpacity
+    assert(styleDropdown and glowOpacity and rowOpacity,'quest style and opacity controls should exist')
+    eq(settings.questHighlightStyle,'both','quest icon glow and row color are enabled by default')
+    near(settings.questIconGlowOpacity,.85,'quest icon glow defaults to 85%')
+    eq(glowOpacity:IsEnabled(),true);eq(rowOpacity:IsEnabled(),true)
+
+    local entry=v.entries[1]
+    local row=v.rows[1]
+    local itemID=entry.itemID
+    local oldQuestIDs,oldSelected,oldTracked=v.questItemIDs,v.selectedRecipeReagents,v.trackedRecipeReagents
+    local oldFavorites=zTweaksCharDB.vendorFavorites
+    local oldStyle,oldGlowOpacity=settings.questHighlightStyle,settings.questIconGlowOpacity
+    local oldUsable=entry.info.isUsable
+    local oldBorderColor={row.ItemButton.IconBorder:GetVertexColor()}
+    zTweaksCharDB.vendorFavorites={}
+    v.selectedRecipeReagents={};v.trackedRecipeReagents={}
+    v.questItemIDs={[itemID]=true}
+    settings.questHighlightStyle='both';settings.questIconGlowOpacity=.85
+    row.ItemButton.IconBorder:SetVertexColor(.2,.4,.6,1)
+    v:RenderEntry(row,entry,1)
+    eq(row.NativeIconBorder:GetAtlas(),'UI-Character-Info-StatTab')
+    eq(row.QuestIconGlow:GetAtlas(),'UI-Character-Info-StatTab-Selected')
+    assert(row.QuestIconGlow.drawSubLevel>row.NativeIconBorder.drawSubLevel,
+        'quest artwork overlays the normal border')
+    eq(row.QuestIconGlow:IsShown(),true)
+    near(row.QuestIconGlow:GetAlpha(),.85)
+    eq(row.ItemTint:IsShown(),true,'Both retains the quest row color')
+    near(row.NativeIconBorder:GetVertexColor(),.2,'native item quality color is transferred to the new border')
+    assert(row.FavoriteStar:GetFrameLevel()>row.ItemButton:GetFrameLevel(),
+        'favorite stars remain above icon glow artwork')
+
+    local function Choose(target)
+        styleDropdown.menuGenerator(styleDropdown,{CreateRadio=function(_,_,_,selectChoice,value)
+            if value==target then selectChoice(value) end
+        end})
+    end
+    Choose('icon')
+    eq(settings.questHighlightStyle,'icon')
+    eq(glowOpacity:IsEnabled(),true);eq(rowOpacity:IsEnabled(),false)
+    eq(zTweaksVendorQuestHighlightSwatch:IsEnabled(),false)
+    eq(row.QuestIconGlow:IsShown(),true,'Icon glow mode retains the quest marker')
+    eq(row.ItemTint:IsShown(),false,'Icon glow mode skips only quest-specific row coloration')
+
+    v.selectedRecipeReagents={[itemID]=true}
+    v:RenderEntry(row,entry,1)
+    eq(row.ItemTint:IsShown(),true,'other semantic row colors remain active in Icon glow mode')
+    near(row.ItemTint.gradient[3].r,settings.reagentHighlightColor[1])
+    settings.questIconGlowOpacity=0
+    v:RefreshQuestIconArtwork()
+    eq(row.QuestIconGlow:IsShown(),false,'zero opacity hides the glow')
+    settings.questIconGlowOpacity=1
+    v:RefreshQuestIconArtwork()
+    near(row.QuestIconGlow:GetAlpha(),1)
+
+    Choose('row')
+    eq(glowOpacity:IsEnabled(),false);eq(rowOpacity:IsEnabled(),true)
+    eq(row.QuestIconGlow:IsShown(),false,'Row color mode hides the icon glow')
+    eq(row.ItemTint:IsShown(),true,'Row color mode retains the quest row tint')
+    Choose('both')
+    eq(row.QuestIconGlow:IsShown(),true)
+
+    entry.info.isUsable=false
+    v:RenderEntry(row,entry,1)
+    eq(row.statusStyle,'unusable','quest glow does not replace genuine eligibility warnings')
+    eq(row.QuestIconGlow:IsShown(),true,'a quest item with an eligibility warning retains its glow')
+    entry.info.isUsable=oldUsable
+
+    v.questItemIDs={}
+    v:RenderEntry(row,entry,1)
+    eq(row.QuestIconGlow:IsShown(),false,'reused rows clear a prior quest glow')
+    local proxy=v:GetReorderProxy()
+    v.questItemIDs={[itemID]=true}
+    v:RenderEntry(proxy,entry,1)
+    eq(proxy.QuestIconGlow:IsShown(),true,'animation proxies use the same quest icon artwork')
+
+    v.questItemIDs=oldQuestIDs
+    v.selectedRecipeReagents,v.trackedRecipeReagents=oldSelected,oldTracked
+    zTweaksCharDB.vendorFavorites=oldFavorites
+    if oldBorderColor[1] then row.ItemButton.IconBorder:SetVertexColor(unpack(oldBorderColor))
+    else row.ItemButton.IconBorder:SetVertexColor(1,1,1,1) end
+    entry.info.isUsable=oldUsable
+    ns:SetSetting('vendorList','questHighlightStyle',oldStyle)
+    ns:SetSetting('vendorList','questIconGlowOpacity',oldGlowOpacity)
     v:Refresh(true)
 end)
 test('legacy vendor dropdown provides independent priority checkboxes',function()
@@ -5132,19 +5749,27 @@ test('row-height slider controls list density and resizes rows live',function()
     local minimum,maximum=slider:GetMinMaxValues();eq(minimum,20);eq(maximum,40);eq(slider:GetValueStep(),2)
     eq(ns:GetSettings('vendorList').rowHeight,24);eq(v.rowHeight,24);eq(v.rowPitch,24)
     slider:SetValue(36)
-    eq(ns:GetSettings('vendorList').rowHeight,36);eq(v.rowHeight,36);eq(v.rowPitch,38)
+    eq(ns:GetSettings('vendorList').rowHeight,36);eq(v.rowHeight,36);eq(v.rowPitch,36)
     eq(v.rows[1].StatusArtwork:GetAtlas(),'common-button-list-small','36px rows keep the small native artwork')
     eq(v.iconSize,30);eq(v.rows[1]:GetHeight(),36)
-    local displayedIconSize=v.iconSize-2
+    local displayedIconSize=math.max(15,v.iconSize-7)
     eq(v.rows[1].ItemButton:GetWidth(),displayedIconSize);eq(v.rows[1].ItemButton:GetHeight(),displayedIconSize)
     eq(v.rows[1].ItemButton.scale or 1,1,'resizing rows keeps item button scale at one')
     near(v.rows[1].ItemButton.IconQuestTexture:GetWidth(),displayedIconSize,'quest overlay follows row-height changes')
     slider:SetValue(24)
     eq(v.rowHeight,24);eq(v.rowPitch,24);eq(v.iconSize,20)
+    slider:SetValue(20)
+    eq(v.rowHeight,20);eq(v.rowPitch,20)
+    eq(v.rows[1].ItemButton:GetWidth(),15,'minimum-height rows retain the minimum icon size')
+    near(v.rows[1].NativeIconBorder:GetWidth(),15 * 42 / 32,
+        'the custom icon border fits the minimum row height')
+    slider:SetValue(24)
     slider:SetValue(40)
     eq(v.rows[1].StatusArtwork:GetAtlas(),'common-button-list-mid','40px rows switch to mid artwork')
-    eq(v.rows[1].BuyAreaHighlight:GetAtlas(),'common-button-list-mid-hover','state artwork switches with the row')
+    eq(v.rows[1].BuyAreaHighlight:GetAtlas(),'common-button-list-mid-selected','state artwork switches with the row')
     eq(v.rows[1].StatusMask:GetAtlas(),'common-button-list-mid','the semantic mask switches with the row')
+    near(v.rows[1].NativeIconBorder:GetWidth(),(v.iconSize-7) * 42 / 32,
+        'the custom icon border stays proportional at maximum row height')
     slider:SetValue(24)
 end)
 test('vendor list exposes independent optional name and currency sizing',function()

@@ -18,6 +18,7 @@ local defaults = {
     positions = {},
 }
 local Styles = ns.LootFeedStyles
+local QuestItems = ns.QuestItems
 local defaultPosition = {point = 'CENTER', x = -560, y = 300}
 local MAX_SAMPLE_ROWS, MAX_RENDERED_ROWS = 7, 10
 local FRAME_STRATA = {'BACKGROUND', 'LOW', 'MEDIUM', 'HIGH', 'DIALOG', 'FULLSCREEN', 'FULLSCREEN_DIALOG', 'TOOLTIP'}
@@ -757,7 +758,7 @@ local function ClearRows(predicate)
 end
 
 -- Use the same native bag flags and quest requirements as the bag and quest-log UIs.
-local bagQuestItems, requiredQuestItems
+local bagQuestItems
 local function BagQuestItems()
     if bagQuestItems then return bagQuestItems end
     bagQuestItems = {}
@@ -776,60 +777,9 @@ local function BagQuestItems()
     return bagQuestItems
 end
 
-local activeQuestIDs, objectiveNames, questMatches
-
-local function RefreshQuestIndex()
-    requiredQuestItems, activeQuestIDs, objectiveNames, questMatches = {}, {}, {}, {}
-    local log = C_QuestLog
-    if not (log and log.GetNumQuestLogEntries and log.GetInfo) then return end
-    for index = 1, log.GetNumQuestLogEntries() do
-        local info = log.GetInfo(index)
-        local id = info and Plain(info.questID, 'number')
-        if id and id > 0 and not info.isHeader then
-            activeQuestIDs[id] = true
-            for _, item in ipairs(log.GetQuestRequiredItems and log.GetQuestRequiredItems(id) or {}) do
-                local itemID = Plain(item.itemID, 'number')
-                if itemID then requiredQuestItems[itemID] = true end
-            end
-            if KerzosQuestLog and log.GetQuestObjectives then
-                for _, objective in ipairs(log.GetQuestObjectives(id) or {}) do
-                    local text = Plain(objective.text, 'string')
-                    if text and objective.type == 'item' then
-                        objectiveNames[#objectiveNames + 1] = text:lower()
-                    end
-                end
-            end
-        end
-    end
-end
-
-local function MatchesKerzoQuest(id, name)
-
-    -- Kerzo's tooltip lookup also consults the hovered bag slot. Its Questie
-    -- bridge takes just an item ID, so it works independently of the cursor.
-    local bridge = KerzosQuestLog.Questie
-    if bridge and bridge.ObtenerMisionesDeObjeto then
-        local ok, quests = pcall(bridge.ObtenerMisionesDeObjeto, bridge, id)
-        if ok and type(quests) == 'table' then
-            for _, questID in ipairs(quests) do
-                if activeQuestIDs[questID] then return true end
-            end
-        end
-    end
-    local needle = name:lower()
-    for _, text in ipairs(objectiveNames) do
-        if #needle >= 3 and text:find(needle, 1, true) then return true end
-    end
-    return false
-end
-
 IsFeedQuestItem = function(id, name, permanent)
     if permanent or BagQuestItems()[id] then return true end
-    if not requiredQuestItems then RefreshQuestIndex() end
-    if requiredQuestItems[id] then return true end
-    if not KerzosQuestLog then return false end
-    if questMatches[id] == nil then questMatches[id] = MatchesKerzoQuest(id, name) end
-    return questMatches[id]
+    return QuestItems:IsLootQuestItem(id, name, false)
 end
 
 local function ShowItem(link, count, retried, onEmit, onFailure, getCount)
@@ -1160,7 +1110,9 @@ local function RefreshVisibleQuestItems()
     for _, entry in ipairs(activeRows) do
         local data = entry.data
         if data.itemID and not data.permanentQuestItem then
-            local glow = IsFeedQuestItem(data.itemID, data.itemName, false)
+            -- Preserve quest attribution through the short feed lifetime if the
+            -- objective advances or the quest turns in after the item is looted.
+            local glow = data.questItem or IsFeedQuestItem(data.itemID, data.itemName, false)
             if data.questItem ~= glow then
                 data.questItem = glow
                 SetQuestGlow(entry.frame, glow)
@@ -1169,14 +1121,22 @@ local function RefreshVisibleQuestItems()
     end
 end
 
+local function QueueVisibleQuestRefresh()
+    if not Feed.active or #activeRows == 0 or questRefreshQueued then return end
+    questRefreshQueued = true
+    C_Timer.After(0, RefreshVisibleQuestItems)
+end
+
+QuestItems:RegisterConsumer('lootFeed', function(_, _, changes)
+    if changes and (changes.lootItems or changes.activeQuests or changes.provider) then
+        QueueVisibleQuestRefresh()
+    end
+end)
+
 local function OnEvent(_, event, ...)
-    if event == 'QUEST_LOG_UPDATE' or event == 'BAG_UPDATE_DELAYED' then
-        if event == 'QUEST_LOG_UPDATE' then requiredQuestItems = nil
-        else bagQuestItems = nil end
-        if #activeRows > 0 and not questRefreshQueued then
-            questRefreshQueued = true
-            C_Timer.After(0, RefreshVisibleQuestItems)
-        end
+    if event == 'BAG_UPDATE_DELAYED' then
+        bagQuestItems = nil
+        QueueVisibleQuestRefresh()
     elseif event == 'CHAT_MSG_LOOT' then
         HandleLootChat(Plain((...), 'string'))
     elseif event == 'CHAT_MSG_MONEY' then
@@ -1681,8 +1641,8 @@ function Feed:OnSettingsChanged(setting)
     events:UnregisterAllEvents()
     if self.settings.enabled then
         self.active = true
-        bagQuestItems, requiredQuestItems = nil, nil
-        events:RegisterEvent('QUEST_LOG_UPDATE')
+        bagQuestItems = nil
+        QuestItems:SetConsumerActive('lootFeed', true)
         events:RegisterEvent('BAG_UPDATE_DELAYED')
         events:RegisterEvent('CHAT_MSG_MONEY')
         pcall(events.RegisterEvent, events, 'CURRENCY_DISPLAY_UPDATE')
@@ -1690,6 +1650,7 @@ function Feed:OnSettingsChanged(setting)
         pcall(events.RegisterEvent, events, 'CHAT_MSG_COMBAT_FACTION_CHANGE')
     else
         self.active = false
+        QuestItems:SetConsumerActive('lootFeed', false)
         ClearRows(function() return true end)
     end
     self:RefreshItemEvents()

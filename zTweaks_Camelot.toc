@@ -3,7 +3,7 @@
 ## Title: zTweaks
 ## Notes: Lightweight, modular quality-of-life improvements for the Blizzard UI.
 ## Author: ZythDr
-## Version: 0.9.2
+## Version: 0.9.14
 ## SavedVariables: zTweaksDB
 ## SavedVariablesPerCharacter: zTweaksCharDB
 ## Category: UI Improvements
@@ -13,6 +13,7 @@ CardArtwork.lua
 Libs\LibEditMode\namespaced.lua
 Libs\LibEditMode\embed.xml
 Modules\EditModeVisibility.lua
+Modules\QuestItems.lua
 Modules\VendorFilters.lua
 Modules\VendorList.lua
 Modules\MiscTweaks.lua
