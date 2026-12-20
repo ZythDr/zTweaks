@@ -66,9 +66,10 @@ local function Depend(page, key, apply)
     Refresh()
 end
 
-function UI.Check(page, name, label, setting, description, dependsOn, managesAvailability)
+function UI.Check(page, name, label, setting, description, dependsOn, managesAvailability, masterStyle)
     local row = CreateFrame('Frame', nil, page)
-    local check = UI.CreateCheckbox(row, name, label, setting == 'enabled')
+    if masterStyle == nil then masterStyle = setting == 'enabled' end
+    local check = UI.CreateCheckbox(row, name, label, masterStyle)
     local indent = dependsOn and DEPENDENT_INSET or 0
     check:SetPoint('LEFT', row, 'LEFT', indent, 0)
     page.layout:Add(row, function(width)

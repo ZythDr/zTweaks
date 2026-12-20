@@ -1683,7 +1683,7 @@ local function SetupEditModeMover(frame)
 
     if lib.AddFrameSettingsButtons then
         lib:AddFrameSettingsButtons(mover, {{text = 'Open Loot Log Settings', click = function()
-            if EditModeManagerFrame and EditModeManagerFrame:IsShown() then EditModeManagerFrame:Hide() end
+            if ns.EditModeVisibility then ns.EditModeVisibility:CloseEditMode() end
             ns:OpenOptions('lootHistory')
         end}})
     end

@@ -154,7 +154,6 @@ end
 -- Who chose what, from the game's chat lines ("Thrall has selected Greed
 -- for: [item]"). Shown as a count on each button and listed in its tooltip.
 ------------------------------------------------------------------------------
-local KINDS = { "need", "greed", "disenchant", "pass" }
 local KIND_NAMES = { need = NEED or "Need", greed = GREED or "Greed",
     disenchant = ROLL_DISENCHANT or "Disenchant", pass = PASS or "Pass" }
 
@@ -173,36 +172,42 @@ Rolls._FullName = FullName
 
 local function FirstWord(name) return name and name:match("^(%S+)") end
 
-local function ClassColor(name)
-    local ok, _, class = pcall(UnitClass, name)
-    class = ok and Plain(class, "string")
+local SAMPLE_CLASSES = {
+    ["Loot Thief"] = "ROGUE",
+    ["Ninja Looter"] = "WARRIOR",
+    ["Vendor Spec"] = "MAGE",
+    ["Sneeds Needs"] = "PRIEST",
+    ["Lime Wire"] = "DRUID",
+}
+
+local function ClassColor(name, isSample)
+    local class = isSample and SAMPLE_CLASSES[name]
+    if not class then
+        local ok, _, unitClass = pcall(UnitClass, name)
+        class = ok and Plain(unitClass, "string")
+    end
+    if not class and GetNumGroupMembers and IsInGroup and IsInGroup() then
+        local units = {}
+        if IsInRaid and IsInRaid() then
+            for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
+        else
+            units[1] = "player"
+            for i = 1, GetNumGroupMembers() - 1 do units[#units + 1] = "party" .. i end
+        end
+        for _, unit in ipairs(units) do
+            if FullName(unit) == name then
+                local ok, _, unitClass = pcall(UnitClass, unit)
+                class = ok and Plain(unitClass, "string")
+                break
+            end
+        end
+    end
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
 
 -- Group members who haven't chosen yet for bar b.
-local function Waiting(b)
-    local out = {}
-    if not (GetNumGroupMembers and IsInGroup and IsInGroup()) then return out end
-    local units = {}
-    local n = GetNumGroupMembers()
-    if IsInRaid and IsInRaid() then
-        for i = 1, n do units[#units + 1] = "raid" .. i end
-    else
-        units[1] = "player"
-        for i = 1, n - 1 do units[#units + 1] = "party" .. i end
-    end
-    for _, u in ipairs(units) do
-        local name = FullName(u)
-        if name and not (b.chosenBy and b.chosenBy[name])
-            and not (b.chosenFirst and b.chosenFirst[FirstWord(name)]) then
-            out[#out + 1] = name
-        end
-    end
-    return out
-end
-
 local function PaintCounts(b)
     for key, btn in pairs(b.buttons) do
         local list = b.choices and b.choices[key]
@@ -251,32 +256,14 @@ local function Record(b, name, kind)
     PaintCounts(b)
 end
 
--- The tooltip's list: the hovered button's choice first, then the others,
--- then who is still choosing.
+-- Show only the players who made the hovered choice.
 local function AddChoiceLines(b, first)
-    local order = { first }
-    for _, k in ipairs(KINDS) do
-        if k ~= first then order[#order + 1] = k end
+    local list = b.choices and b.choices[first]
+    local count = list and #list or 0
+    for _, name in ipairs(list or {}) do
+        GameTooltip:AddLine("  " .. name, ClassColor(name, b.test))
     end
-    local any = false
-    for _, k in ipairs(order) do
-        local list = b.choices and b.choices[k]
-        if list and #list > 0 then
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(KIND_NAMES[k] .. " (" .. #list .. ")", 1, 0.82, 0)
-            for _, name in ipairs(list) do GameTooltip:AddLine("  " .. name, ClassColor(name)) end
-            any = true
-        end
-    end
-    local waiting = Waiting(b)
-    if #waiting > 0 then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Still choosing (" .. #waiting .. ")", 0.6, 0.6, 0.6)
-        GameTooltip:AddLine("  " .. table.concat(waiting, ", "), 0.6, 0.6, 0.6, true)
-    elseif not any then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Nobody has chosen yet.", 0.6, 0.6, 0.6)
-    end
+    if count == 0 then GameTooltip:AddLine("Nobody has chosen yet.", 0.6, 0.6, 0.6) end
 end
 
 -- The oldest bar for this item where name hasn't chosen yet (two of the same
@@ -379,7 +366,9 @@ end
 
 local function ButtonEnter(btn)
     GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
-    GameTooltip:SetText(btn.def.name)
+    local choices = btn.bar.choices and btn.bar.choices[btn.def.key]
+    local choiceCount = choices and #choices or 0
+    GameTooltip:SetText(KIND_NAMES[btn.def.key] .. " (" .. choiceCount .. ")", 1, 0.82, 0)
     if not btn.can then
         local why = ReasonText(btn)
         GameTooltip:AddLine(why or "You can't choose this for this item.", 1, 0.3, 0.3, true)
@@ -1140,12 +1129,15 @@ end
 local SAMPLES = {
     { icon = "Interface\\Icons\\INV_Sword_04", name = "Thornblade", quality = 3, bop = true,
       need = true, greed = true, de = false, reasonDE = 0,
-      choices = { need = { "Grokka" }, greed = { "Lyrell", "Tamsin" }, pass = { "Borvak" } } },
+      choices = { need = { "Sneeds Needs" }, greed = { "Loot Thief", "Lime Wire" },
+        pass = { "Ninja Looter" } } },
     { icon = "Interface\\Icons\\INV_Chest_Leather_09", name = "Ravager's Armor", quality = 2,
       need = false, reasonNeed = 2, greed = true, de = false,
-      choices = { greed = { "Grokka" } } },
+      choices = { greed = { "Vendor Spec" }, pass = { "Lime Wire" } } },
     { icon = "Interface\\Icons\\INV_Misc_Gem_Emerald_01", name = "Malachite", quality = 2, count = 3,
-      need = true, greed = true, de = false },
+      need = true, greed = true, de = false,
+      choices = { need = { "Lime Wire", "Sneeds Needs" }, greed = { "Ninja Looter" },
+        pass = { "Loot Thief", "Vendor Spec" } } },
 }
 
 local function ShowSample(i, editPreview)
@@ -1340,7 +1332,7 @@ function Rolls:SetupEditMode()
     end
     if lib.AddFrameSettingsButtons then
         lib:AddFrameSettingsButtons(anchor, {{text = 'Open Loot Rolls Settings', click = function()
-            if EditModeManagerFrame and EditModeManagerFrame:IsShown() then EditModeManagerFrame:Hide() end
+            if ns.EditModeVisibility then ns.EditModeVisibility:CloseEditMode() end
             ns:OpenOptions('lootRolls')
         end}})
     end

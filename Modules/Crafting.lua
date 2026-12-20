@@ -282,22 +282,36 @@ local function CreateRecipeBackButton(parent, onClick)
     local button = CreateFrame('Button', nil, parent)
     button:SetSize(22, 22)
     button:SetFrameLevel(parent:GetFrameLevel() + 5)
+    local hoverMask = button:CreateMaskTexture(nil, 'ARTWORK')
+    hoverMask:SetSize(26, 26)
+    hoverMask:SetPoint('CENTER')
+    hoverMask:SetAtlas('uitools-window-background-shadow')
+    local hoverGlow = button:CreateTexture(nil, 'ARTWORK', nil, -1)
+    hoverGlow:SetSize(26, 26)
+    hoverGlow:SetPoint('CENTER')
+    hoverGlow:SetColorTexture(1, 1, 1, 1)
+    hoverGlow:AddMaskTexture(hoverMask)
+    hoverGlow:SetVertexColor(1, .72, .12, .9)
+    hoverGlow:Hide()
     local icon = button:CreateTexture(nil, 'ARTWORK')
-    icon:SetAllPoints()
-    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo('common-icon-backarrow') then
-        icon:SetAtlas('common-icon-backarrow')
-    else
-        icon:SetTexture('Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up')
-    end
-    button:SetHighlightTexture('Interface\\Buttons\\ButtonHilight-Square', 'ADD')
+    icon:SetSize(18, 22)
+    icon:SetPoint('CENTER', button, 'CENTER', -1, 0)
+    icon:SetAtlas('poi-traveldirections-arrow2')
     button:SetScript('OnClick', onClick)
     button:SetScript('OnEnter', function(self)
+        hoverGlow:Show()
         if not self.recipeName then return end
         GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
         GameTooltip:SetText('Back to ' .. self.recipeName)
         GameTooltip:Show()
     end)
-    button:SetScript('OnLeave', GameTooltip_Hide)
+    button:SetScript('OnLeave', function()
+        hoverGlow:Hide()
+        GameTooltip_Hide()
+    end)
+    button:SetScript('OnHide', function()
+        hoverGlow:Hide()
+    end)
     button:Hide()
     return button
 end
@@ -328,7 +342,6 @@ local VENDOR_BAG_INACTIVE_ATLAS = 'Crosshair_unablebuy_48'
 local VENDOR_BAG_SIZE = 20
 local VENDOR_BAG_ICON_SIZE = 19
 local VENDOR_BAG_OFFSET_X, VENDOR_BAG_OFFSET_Y = 6, 6
-local VENDOR_BAG_IDLE_ALPHA = .75
 local VENDOR_BAG_GLOW_ATLAS = 'services-ring-large-glowspin'
 local VENDOR_BAG_GLOW_SIZE = 36
 local VENDOR_BAG_GLOW_ALPHA = .85
@@ -651,7 +664,6 @@ local function ShowVendorBagTooltip(button)
     else
         GameTooltip:SetText('Vendor reagent')
         GameTooltip:AddLine('This item can be purchased from vendors.', 1, 1, 1, true)
-        if state == 'unrelated' then GameTooltip:AddLine('Not available from the current vendor', 1, 1, 1) end
         GameTooltip:AddLine('Check vendor prices before purchasing from the Auction House.', 1, .82, 0, true)
     end
     GameTooltip:Show()
@@ -679,7 +691,7 @@ local function ApplyVendorReagentState(button, itemID, state, atlases)
     local changed = button.itemID ~= itemID or button.state ~= state
     button.itemID, button.state = itemID, state
     if changed then button.icon:SetAtlas((active or idle) and atlases.active or atlases.inactive, false) end
-    button.icon:SetAlpha(idle and VENDOR_BAG_IDLE_ALPHA or 1)
+    button.icon:SetAlpha(1)
     button:EnableMouse(true)
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(active) end
     button:Show()
@@ -801,10 +813,10 @@ function Crafting:UpdateVendorReagents()
             local offer = vendorOpen and vendor:GetCurrentVendorItem(itemID)
             local state = 'known'
             if vendorOpen then
-                if not offer then state = 'unrelated'
-                elseif offer.inStock == true then state = 'available'
-                elseif offer.inStock == false then state = 'soldOut'
-                else state = 'pending' end
+                if offer and offer.inStock == true then state = 'available'
+                elseif offer and offer.inStock == false then state = 'soldOut'
+                elseif offer then state = 'pending'
+                end
             end
             local button = self.vendorReagentButtons[anchor]
             if not button then
@@ -865,7 +877,7 @@ function Crafting:UpdateRecipeArrows()
             self.recipeBack = CreateRecipeBackButton(form, function(button)
                 self:NavigateRecipe(button.recipeID, true)
             end)
-            self.recipeBack:SetPoint('TOPLEFT', form, 'TOPLEFT', 5, -5)
+            self.recipeBack:SetPoint('TOPLEFT', form, 'TOPLEFT', 5, -7)
         end
         self.recipeBack.recipeID, self.recipeBack.recipeName = previousID, previous.name
         self.recipeBack:Show()

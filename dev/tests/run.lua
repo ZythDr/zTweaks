@@ -53,6 +53,7 @@ function methods:SetHyperlinksEnabled(value) self.hyperlinksEnabled=value end
 function methods:SetHyperlinkFormat(value) self.hyperlinkFormat=value end
 function methods:SetHorizTile(v) self.horizTile=v end
 function methods:SetVertTile(v) self.vertTile=v end
+function methods:SetClipsChildren(v) self.clipsChildren=v end
 function methods:SetToplevel(v) self.topLevel=v end
 function methods:SetResizable(v) self.resizable=v end
 function methods:SetResizeBounds(...) self.resizeBounds={...} end
@@ -256,10 +257,14 @@ function methods:RegisterForClicks(...) self.clicks={...} end
 function methods:SetHitRectInsets(...) self.hitRectInsets={...} end
 function methods:SetNormalTexture(v) self.normalTexture=frame(nil,self);self.normalTexture.texture=v end
 function methods:SetPushedTexture(v) self.pushedTexture=frame(nil,self);self.pushedTexture.texture=v end
+function methods:SetDisabledTexture(v) self.disabledTexture=frame(nil,self);self.disabledTexture.texture=v end
 function methods:SetHighlightTexture(v) self.highlightTexture=frame(nil,self);self.highlightTexture.texture=v end
 function methods:GetNormalTexture() return self.normalTexture end
 function methods:GetPushedTexture() return self.pushedTexture end
+function methods:GetDisabledTexture() return self.disabledTexture end
 function methods:GetHighlightTexture() return self.highlightTexture end
+function methods:SetHighlightAtlas(atlas,blend) self:SetHighlightTexture(atlas);self.highlightTexture:SetAtlas(atlas);self.highlightBlend=blend end
+function methods:GetButtonState() return self.buttonState or 'NORMAL' end
 function methods:SetupMenu(fn) self.menuGenerator=fn end
 function methods:OverrideText(text) self.text=text end
 function methods:CloseMenu() self.menuClosed=true end
@@ -292,6 +297,7 @@ Enum={StatusBarRenderMode={Linear=0,Radial=1}}
 function CreateFrame(kind,name,parent,template)
     local f=frame(name,parent)
     f.isButton=kind=='Button'
+    f.template=template
     if kind=='DropdownButton' then f.Text=frame(nil,f) end
     if template=='UIPanelScrollFrameTemplate' then
         local bar=frame(name..'ScrollBar',f);bar:SetWidth(16)
@@ -724,7 +730,7 @@ function IsInRaid() return false end
 function GetNormalizedRealmName() return 'TestRealm' end
 function UnitFullName() return 'Tester', 'TestRealm' end
 if not UnitClass then function UnitClass() return 'Mage', 'MAGE' end end
-loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
+load('Modules/AuctionatorAutoscan.lua');loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
 load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('OptionsWindow.lua');load('OptionsControls.lua');load('Modules/VendorListOptions.lua');load('Options.lua')
 local function event(e,...)
     for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end
@@ -1717,6 +1723,7 @@ test('zTweaks standalone options build lazily and preserve settings scope',funct
     local oldEnabled=ns:GetSettings('vendorList').enabled
     ns:SetEnabled('vendorList',true)
     eq(vendorNav.enabledGlow:IsShown(),true)
+    near(vendorNav.label:GetAlpha(),1,'enabled module names remain fully bright')
     eq(window.navigation.overview.enabledGlow,nil)
     eq(vendorNav:GetHighlightTexture(),nil)
     eq(vendorNav.hover.atlas,'common-button-list-small-selected')
@@ -1728,6 +1735,7 @@ test('zTweaks standalone options build lazily and preserve settings scope',funct
     ns:OpenOptions('vendorList')
     eq(vendorNav.selected:IsShown(),true)
     eq(vendorNav.enabledGlow:IsShown(),false)
+    near(vendorNav.label:GetAlpha(),.68,'disabled module names dim with the status glow')
     eq(vendorNav.hover:IsShown(),false)
     vendorNav.scripts.OnLeave(vendorNav)
     ns:SetEnabled('vendorList',oldEnabled)
@@ -1758,6 +1766,331 @@ test('zTweaks standalone options build lazily and preserve settings scope',funct
     eq(called,2)
     eq(ns:GetSettings('addonCompartment'),account,'returning to account scope restores the original account settings')
     ReloadUI=savedReload
+end)
+test('misc auction sale sound is scoped, selective, and live-toggleable',function()
+    local misc=assert(ns.modules.miscTweaks)
+    eq(ns.defaults.miscTweaks.auctionSaleSoundEnabled,false,'the sale sound defaults disabled')
+    eq(ns.defaults.miscTweaks.auctionSaleSound,'random','Random is the default selection')
+    local settings=ns:GetSettings('miscTweaks')
+    local oldEnabled,oldSound,oldMiscEnabled=settings.auctionSaleSoundEnabled,
+        settings.auctionSaleSound,settings.enabled
+    local oldPlay,oldRandom=PlaySoundFile,math.random
+    local oldAuctionNotifications=Enum.AuctionHouseNotification
+    local window=zTweaksOptionsWindow
+    local oldPage=window and window.activeKey
+    local oldShown=window and window:IsShown()
+    local played={}
+    Enum.AuctionHouseNotification={BidPlaced=0,AuctionRemoved=1,AuctionWon=2,
+        AuctionOutbid=3,AuctionSold=4,AuctionExpired=5}
+    PlaySoundFile=function(fileID,channel)
+        played[#played+1]={fileID=fileID,channel=channel}
+        return true
+    end
+
+    settings.auctionSaleSoundEnabled=false
+    settings.auctionSaleSound='random'
+    misc:UpdateAuctionSaleListener()
+    eq(misc.saleEventFrame,nil,'sale events remain unregistered while disabled')
+    ns:OpenOptions('miscTweaks')
+    local dropdown=assert(zTweaksAuctionSaleSoundChoice)
+    local preview=assert(zTweaksAuctionSaleSoundPreview)
+    eq(dropdown:IsEnabled(),false)
+    eq(preview:IsEnabled(),false)
+    eq(preview:GetParent(),dropdown:GetParent(),'preview sits beside the sound dropdown')
+
+    ns:SetEnabled('miscTweaks',false)
+    eq(zTweaksOptionsWindow.navigation.miscTweaks.enabledGlow:IsShown(),false)
+    ns:SetSetting('miscTweaks','auctionSaleSoundEnabled',true)
+    local eventFrame=assert(misc.saleEventFrame)
+    eq(eventFrame.events.AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION,true)
+    eq(eventFrame.events.CHAT_MSG_SYSTEM,nil,'system chat is not also watched')
+    eq(zTweaksOptionsWindow.navigation.miscTweaks.enabledGlow:IsShown(),true,
+        'the Misc Tweaks sidebar glows when its sound feature is enabled')
+    eq(dropdown:IsEnabled(),true)
+    eq(preview:IsEnabled(),true)
+
+    ns:SetSetting('miscTweaks','auctionSaleSound','coin1')
+    preview.scripts.OnClick(preview)
+    eq(played[#played].fileID,567483);eq(played[#played].channel,'Master')
+    ns:SetSetting('miscTweaks','auctionSaleSound','coin2')
+    event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',Enum.AuctionHouseNotification.AuctionSold,
+        'Your auction sold',123)
+    eq(played[#played].fileID,567501,'AuctionSold plays the selected sound')
+    local saleCount=#played
+    for _,notification in ipairs({Enum.AuctionHouseNotification.BidPlaced,
+        Enum.AuctionHouseNotification.AuctionRemoved,Enum.AuctionHouseNotification.AuctionWon,
+        Enum.AuctionHouseNotification.AuctionOutbid,Enum.AuctionHouseNotification.AuctionExpired}) do
+        event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',notification,'unrelated auction event',123)
+    end
+    eq(#played,saleCount,'bids, purchases, removals, outbids, and expirations do not play a sale sound')
+    event('CHAT_MSG_SYSTEM','Your auction has been sold')
+    eq(#played,saleCount,'a paired system-message delivery does not cause a second sound')
+
+    local randomCalls=0
+    math.random=function(limit)
+        eq(limit,2)
+        randomCalls=randomCalls+1
+        return randomCalls % 2 == 1 and 1 or 2
+    end
+    ns:SetSetting('miscTweaks','auctionSaleSound','random')
+    preview.scripts.OnClick(preview)
+    eq(played[#played].fileID,567483)
+    event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',Enum.AuctionHouseNotification.AuctionSold,
+        'Another auction sold',124)
+    eq(played[#played].fileID,567501)
+    eq(randomCalls,2,'Random independently selects on every playback')
+
+    ns:SetSetting('miscTweaks','auctionSaleSoundEnabled',false)
+    eq(misc.saleEventFrame,nil,'disabling the feature unregisters and releases its event frame')
+    eq(dropdown:IsEnabled(),false);eq(preview:IsEnabled(),false)
+    eq(zTweaksOptionsWindow.navigation.miscTweaks.enabledGlow:IsShown(),false,
+        'the Misc Tweaks edge glow turns off when all features are disabled')
+    saleCount=#played
+    event('AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION',Enum.AuctionHouseNotification.AuctionSold,
+        'Disabled feature',125)
+    eq(#played,saleCount,'disabled sale notifications do not play')
+
+    ns:SetSetting('miscTweaks','auctionSaleSoundEnabled',oldEnabled)
+    ns:SetSetting('miscTweaks','auctionSaleSound',oldSound)
+    ns:SetEnabled('miscTweaks',oldMiscEnabled)
+    PlaySoundFile,math.random=oldPlay,oldRandom
+    Enum.AuctionHouseNotification=oldAuctionNotifications
+    if oldPage then ns:OpenOptions(oldPage) end
+    if oldShown == false then zTweaksOptionsWindow:Hide() end
+end)
+test('Auctionator autoscan follows visit, readiness and completion',function()
+    local oldAuctionator, oldHouse, oldAddons = Auctionator, AuctionHouseFrame, C_AddOns
+    local oldTime, oldClock, oldChat = time, GetTime, DEFAULT_CHAT_FRAME
+    local oldSaved = zTweaksDB.auctionatorLastSuccessfulScan
+    local settings = ns:GetSettings('miscTweaks')
+    local old = {}
+    for key, value in pairs(settings) do old[key] = value end
+    local now, loaded, builtIn, ready, replicate, canReplicate = 100, true, false, true, false, true
+    local requests, notices, listeners = 0, {}, {}
+    GetTime = function() return now end
+    time = function() return 10000 + math.floor(now) end
+    DEFAULT_CHAT_FRAME = {AddMessage=function(_, text) notices[#notices+1]=text end}
+    C_AddOns = {IsAddOnLoaded=function(name) return name == 'Auctionator' and loaded end}
+    AuctionHouseFrame = frame(nil, UIParent)
+    AuctionHouseFrame:Hide()
+    zTweaksDB.auctionatorLastSuccessfulScan = nil
+    local summary = {ScanStart='start', ScanProgress='progress', ScanComplete='complete', ScanFailed='failed'}
+    local full = {ScanStart='repStart', ScanProgress='repProgress', ScanComplete='repComplete', ScanFailed='repFailed'}
+    local function Signal(name, eventData)
+        if listeners[name] then listeners[name]:ReceiveEvent(name, eventData) end
+    end
+    local summaryFrame = {InitiateScan=function()
+        requests=requests+1;Signal(summary.ScanStart);Signal(summary.ScanProgress,.1)
+    end}
+    local fullFrame = {InitiateScan=function()
+        requests=requests+1;Signal(full.ScanStart);Signal(full.ScanProgress,.1)
+    end,
+        CanInitiate=function() return canReplicate end}
+    Auctionator = {
+        Config={Options={AUTOSCAN='auto', REPLICATE_SCAN='replicate'}, Get=function(key)
+            if key=='auto' then return builtIn end
+            return replicate
+        end},
+        AH={IsNotThrottled=function() return ready end, Queue={queue={}}},
+        Variables={GetConnectedRealmRoot=function() return 'PvE Alliance' end},
+        State={IncrementalScanFrameRef=summaryFrame, FullScanFrameRef=fullFrame},
+        IncrementalScan={Events=summary}, FullScan={Events=full},
+        EventBus={
+            Register=function(_, owner, names) for _, name in ipairs(names) do listeners[name]=owner end end,
+            Unregister=function(_, _, names) for _, name in ipairs(names) do listeners[name]=nil end end,
+        },
+    }
+    local function Open() AuctionHouseFrame:Show();event('AUCTION_HOUSE_SHOW') end
+    local function Close() AuctionHouseFrame:Hide();event('AUCTION_HOUSE_CLOSED') end
+    local function Tick(seconds, update)
+        now=now+seconds
+        if update then update() end
+    end
+    local function Set(key, value) ns:SetSetting('miscTweaks',key,value) end
+    eq(settings.auctionatorScanInterval,10)
+    eq(settings.auctionatorCountdownDuration,5)
+    eq(settings.auctionatorBackgroundSkip,true)
+    eq(settings.auctionatorAutoscanEnabled,false)
+    ns:OpenOptions('miscTweaks')
+    eq(zTweaksAuctionatorScanInterval:IsEnabled(),false)
+    Set('auctionatorAutoscanEnabled',true)
+    eq(zTweaksAuctionatorScanInterval:IsEnabled(),true)
+    Open()
+    local panel = assert(AuctionHouseFrame.children[1])
+    local update = assert(panel.scripts.OnUpdate)
+    local background = panel.children[1]
+    eq(background.allPoints,panel)
+    eq(panel.allPoints,AuctionHouseFrame)
+    eq(panel:IsShown(),true)
+    eq(panel.panel.template,'PortraitFrameTemplate','the countdown uses the native metal NineSlice frame')
+    eq(panel.panel.CloseButton:IsShown(),false,'the compact panel has no close button')
+    eq(panel.panel.TitleText:GetText(),'Auction House Scan')
+    eq(panel.interior.color[4],1,'the panel interior is opaque over the Auction House')
+    eq(panel.progressBackground.atlas,'housing-dashboard-fillbar-bar-bg')
+    eq(panel.fillTexture.atlas,'housing-dashboard-fillbar-fill')
+    eq(panel.fillClip.clipsChildren,true,'the countdown artwork is clipped instead of compressed')
+    near(panel.fillClip:GetWidth(),panel.fillTexture:GetWidth(),'the initial visible fill uses its full fixed-size texture')
+    eq(panel.progressText:IsShown(),false,'the scan percentage is hidden during countdown')
+    eq(panel.scanNow:IsEnabled(),false)
+    panel.scanNow.scripts.OnClick()
+    eq(requests,0,'click cannot bypass the lockout')
+    Tick(2.5,update)
+    eq(panel.scanNow:IsEnabled(),true,'Scan Now unlocks 1.5 seconds after the Auction House opens')
+    near(panel.bar:GetValue(),2.5)
+    near(panel.fillClip:GetWidth(),panel.fillTexture:GetWidth()*.5,'the fill clips at half-width')
+    near(panel.fillTexture:GetWidth(),panel.progressBackground:GetWidth()*721/736,
+        'the fill texture keeps its fixed atlas aspect while the viewport changes')
+    Tick(.55,update)
+    near(panel.fillClip:GetWidth(),panel.fillTexture:GetWidth()*(1.95/5),
+        'the visible fill width follows countdown progress without changing the texture size')
+    eq(panel.scanNow:IsEnabled(),true)
+    panel.scanNow.scripts.OnClick()
+    eq(requests,1)
+    eq(panel:IsShown(),true,'a zTweaks-initiated scan keeps the overlay open')
+    eq(panel.state,'scanning')
+    eq(panel.message:GetText(),'Auctionator is performing a full scan.')
+    eq(panel.progressText:GetText(),'10%','the percentage follows Auctionator progress events')
+    near(panel.fillClip:GetWidth(),panel.fillTexture:GetWidth()*.1)
+    eq(panel.scanNow:IsShown(),false)
+    eq(panel.skipScan:GetText(),'Hide Progress')
+    eq(panel.scripts.OnUpdate,nil)
+    update()
+    eq(requests,1)
+    Signal(summary.ScanProgress,.68)
+    eq(panel.progressText:GetText(),'68%')
+    near(panel.fillClip:GetWidth(),panel.fillTexture:GetWidth()*.68)
+    panel.skipScan.scripts.OnClick()
+    eq(panel:IsShown(),false,'Hide Progress dismisses without cancelling the scan')
+    Signal(summary.ScanProgress,.9)
+    eq(panel:IsShown(),false,'progress events do not reopen a dismissed overlay')
+    Signal(summary.ScanComplete)
+    eq(zTweaksDB.auctionatorLastSuccessfulScan['PvE Alliance'],time())
+    Close();Open()
+    eq(panel:IsShown(),false,'a successful hidden scan satisfies the interval')
+    Tick(5,update)
+    eq(requests,1,'the saved successful scan suppresses a redundant prompt')
+    Close();Open()
+    local saved = zTweaksDB.auctionatorLastSuccessfulScan
+    now=now+601
+    Signal(summary.ScanStart);Signal(summary.ScanComplete)
+    Close();Open()
+    eq(panel:IsShown(),false,'a successful manual scan also satisfies the interval')
+    eq(saved['PvE Alliance'],time())
+
+    Set('auctionatorScanInterval',0)
+    ready=false
+    Close();Open()
+    Tick(5,update)
+    eq(panel.message:GetText(),'Waiting for Auction House…')
+    eq(panel.scanNow:IsEnabled(),true,'the manual button unlocks even while Auctionator is throttled')
+    eq(requests,1)
+    ready=true
+    event('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+    eq(requests,2)
+    eq(panel.state,'scanning','automatic starts transition into scan progress')
+    Signal(summary.ScanProgress,.73)
+    eq(panel.progressText:GetText(),'73%')
+    Signal(summary.ScanComplete)
+    eq(panel.message:GetText(),'Scan complete.')
+    eq(panel.progressText:GetText(),'100%')
+    eq(panel:IsShown(),true,'successful completion stays visible briefly')
+    flush()
+    eq(panel:IsShown(),false,'successful completion dismisses after the hold')
+    Close();Open()
+    background.scripts.OnClick()
+    eq(panel:IsShown(),false)
+    Open()
+    eq(panel:IsShown(),false,'skipping suppresses further prompts during the visit')
+    Set('auctionatorBackgroundSkip',false)
+    Close();Open()
+    background.scripts.OnClick()
+    eq(panel:IsShown(),true)
+    eq(panel.instruction:IsShown(),false)
+    for _, child in ipairs(panel.scanNow:GetParent().children) do
+        if child:GetText()=='Skip Scan' then child.scripts.OnClick() end
+    end
+    eq(panel:IsShown(),false)
+    Set('auctionatorBackgroundSkip',true)
+    Close();Open()
+    Tick(5,update)
+    eq(requests,3,'a later visit can start another scan after a failed scan')
+    eq(panel.state,'scanning')
+    Signal(summary.ScanFailed)
+    eq(panel:IsShown(),false,'a failed scan dismisses the active progress overlay')
+    Close();Open()
+    Tick(5,update)
+    eq(requests,4)
+    eq(panel.state,'scanning')
+    eq(panel.instruction:GetText(),'Click outside this panel to hide progress.')
+    background.scripts.OnClick()
+    eq(panel:IsShown(),false,'background dismissal hides progress during a scan')
+    Signal(summary.ScanProgress,.8)
+    eq(panel:IsShown(),false,'a hidden scan does not reopen on later progress updates')
+    Signal(summary.ScanFailed)
+    eq(panel:IsShown(),false,'an interrupted hidden scan remains dismissed')
+    Close();Open()
+    eq(panel:IsShown(),true)
+    Set('auctionatorAutoscanEnabled',false)
+    eq(panel:IsShown(),false)
+    eq(next(listeners),nil)
+    for _, f in ipairs(frames) do
+        eq(f.events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY,nil,'disabling removes the readiness listener')
+    end
+    Tick(10,update)
+    eq(requests,4)
+
+    Close()
+    builtIn=true
+    Set('auctionatorAutoscanEnabled',true)
+    Open()
+    eq(panel:IsShown(),false)
+    assert(notices[#notices]:find('built%-in autoscan'))
+    Close()
+    builtIn=false
+    loaded=false
+    Open()
+    eq(panel:IsShown(),false)
+    assert(ns.AuctionatorAutoscan:GetCompatibilityNotice())
+    Close()
+    loaded=true
+    Open()
+    builtIn=true
+    Tick(5,update)
+    eq(requests,4,'rechecks compatibility before starting a pending scan')
+    eq(panel:IsShown(),false)
+    builtIn=false
+    replicate=true
+    canReplicate=false
+    Close();Open()
+    Tick(5,update)
+    eq(requests,4,'replicate cooldown cannot be bypassed by automatic scans')
+    Tick(13,update)
+    eq(panel:IsShown(),false,'readiness waiting is bounded')
+    eq(requests,4)
+    canReplicate=true
+    Close()
+    Auctionator.State.FullScanFrameRef=nil
+    Open();Close();Open()
+    Auctionator.State.FullScanFrameRef=fullFrame
+    flush()
+    eq(panel:IsShown(),true,'deferred frame initialization only schedules the current visit')
+    eq(#AuctionHouseFrame.children,1,'reuse the overlay')
+    Tick(5,update)
+    eq(requests,5)
+    Signal(full.ScanFailed)
+    Close();Open()
+    Signal(full.ScanStart)
+    eq(panel:IsShown(),false,'a scan started elsewhere dismisses the pending countdown')
+    Tick(5,update)
+    eq(requests,5)
+    Signal(full.ScanFailed)
+
+    Close()
+    Set('auctionatorAutoscanEnabled',false)
+    for key, value in pairs(old) do settings[key]=value end
+    zTweaksDB.auctionatorLastSuccessfulScan=oldSaved
+    Auctionator, AuctionHouseFrame, C_AddOns=oldAuctionator, oldHouse, oldAddons
+    time, GetTime, DEFAULT_CHAT_FRAME=oldTime, oldClock, oldChat
 end)
 test('Welcome credits reuse the URL copy dialog',function()
     ns:OpenOptions('overview')
@@ -6166,7 +6499,8 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
     form:Init()
     local badge=assert(crafting.vendorReagentButtons[reagent])
     local bookmark=assert(crafting.reagentTabs[reagent])
-    eq(badge:IsShown(),true);eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    eq(badge:IsShown(),true);eq(badge.icon:GetAtlas(),'Crosshair_buy_48',
+        'vendor reagents keep their full-color artwork even when the current vendor does not sell them')
     eq(atlasEnumerations,0)
     eq(bookmark:IsShown(),true)
     local point, parent, relativePoint, x, y=badge:GetPoint()
@@ -6174,9 +6508,9 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
     near(x,6,'the bag uses the fixed horizontal icon-corner overhang')
     near(y,6,'the bag uses the fixed vertical icon-corner overhang')
     eq(badge:GetWidth(),20);eq(badge:GetHeight(),20)
-    eq(badge.icon:GetWidth(),20);eq(badge.icon:GetHeight(),20)
+    eq(badge.icon:GetWidth(),19);eq(badge.icon:GetHeight(),19)
     eq(badge.icon.drawLayer,'ARTWORK');eq(badge.glow.drawLayer,'BACKGROUND')
-    eq(badge.glow:GetWidth(),38);eq(badge.glow:GetHeight(),38)
+    eq(badge.glow:GetWidth(),36);eq(badge.glow:GetHeight(),36)
     near(badge.glow:GetAlpha(),.85)
     eq(badge.rotation:GetParent(),badge.glow)
     eq(badge.rotation.looping,'REPEAT')
@@ -6239,7 +6573,8 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
     slots={slot,neighbor}
     form:Init()
     local neighborBadge=assert(crafting.vendorReagentButtons[neighbor.Button])
-    eq(neighborBadge:IsShown(),true);eq(neighborBadge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    eq(neighborBadge:IsShown(),true);eq(neighborBadge.icon:GetAtlas(),'Crosshair_buy_48',
+        'unrelated vendor reagents retain the full-color icon')
     local neighborPoint,neighborParent,neighborRelative,neighborX,neighborY=neighborBadge:GetPoint()
     eq(neighborPoint,'TOPRIGHT');eq(neighborParent,neighbor.Button);eq(neighborRelative,'TOPRIGHT')
     near(neighborX,6);near(neighborY,6)
@@ -6275,9 +6610,11 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
     eq(badge:IsShown(),true)
 
     MerchantFrame:Show();event('MERCHANT_SHOW');flush()
-    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    eq(badge.icon:GetAtlas(),'Crosshair_buy_48',
+        'vendor reagent artwork stays full-color when availability is not confirmed')
     badge.scripts.OnEnter(badge)
-    eq(GameTooltip.lines[2],'Not available from the current vendor')
+    eq(GameTooltip.lines[1],'This item can be purchased from vendors.')
+    eq(GameTooltip.lines[2],'Check vendor prices before purchasing from the Auction House.')
     count=80
     event('MERCHANT_UPDATE');flush()
     eq(badge.icon:GetAtlas(),'Crosshair_buy_48')
@@ -6308,7 +6645,8 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
 
     MerchantFrame.selectedTab=2;MerchantFrame_Update();flush()
     eq(badge.rotation:IsPlaying(),false);eq(badge.glow:IsShown(),false)
-    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48')
+    eq(badge.icon:GetAtlas(),'Crosshair_buy_48',
+        'switching to Buyback does not dim an otherwise known vendor reagent')
     MerchantFrame.selectedTab=1;MerchantFrame_Update();flush()
     stock=0;event('MERCHANT_UPDATE');flush()
     badge.scripts.OnEnter(badge)
@@ -6338,7 +6676,9 @@ test('crafting vendor indicators follow the recipe and merchant without buying',
     eq(badge:IsShown(),false);eq(bookmark:IsShown(),true)
     ns:SetSetting('crafting','vendorReagentIndicators',true)
     MerchantFrame:Hide();event('MERCHANT_CLOSED')
-    eq(badge.icon:GetAtlas(),'Crosshair_unablebuy_48');eq(badge.rotation:IsPlaying(),false)
+    eq(badge.icon:GetAtlas(),'Crosshair_buy_48',
+        'closing the merchant keeps the known reagent icon full-color')
+    eq(badge.rotation:IsPlaying(),false)
     eq(badge.glow:IsShown(),false)
     ns:SetEnabled('crafting',false)
     eq(badge:IsShown(),false);eq(bookmark:IsShown(),false)

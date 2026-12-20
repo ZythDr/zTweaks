@@ -94,10 +94,6 @@ local function NormalizeDuration(value)
     return math.max(1, math.min(10, math.floor(value + .5)))
 end
 
-local function FormatDuration(value)
-    return NormalizeDuration(value) .. ' sec'
-end
-
 local function EscapePattern(text)
     return (text:gsub('[%^%$%(%)%.%[%]%*%+%-%?%%]', '%%%0'))
 end
@@ -1443,21 +1439,6 @@ function Feed:SetupEditMode()
                 set = function(_, value) ns:SetSetting('lootFeed', 'feedStrata', value) end,
             }
 
-            local qualityValues = {{text = 'Any quality', value = -1}}
-            for quality = 0, 8 do
-                if ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
-                    qualityValues[#qualityValues + 1] = {
-                        text = _G['ITEM_QUALITY' .. quality .. '_DESC'] or ('Quality ' .. quality),
-                        value = quality,
-                    }
-                end
-            end
-            controls[#controls + 1] = {
-                kind = types.Dropdown, name = 'Minimum item quality', default = defaults.minimumQuality,
-                values = qualityValues,
-                get = function() return NormalizeQuality(self.settings.minimumQuality) end,
-                set = function(_, value) ns:SetSetting('lootFeed', 'minimumQuality', value) end,
-            }
         end
         if types.Slider then
             for _, entry in ipairs({
@@ -1465,24 +1446,20 @@ function Feed:SetupEditMode()
                 {'Width', 'feedWidth', 240, 520, 10},
                 {'Row height (%)', 'rowHeightPercent', 70, 150, 5},
                 {'Visible frames', 'visibleRows', 1, MAX_RENDERED_ROWS, 1},
-                {'Display duration', 'displaySeconds', 1, 10, 1},
             }) do
                 local label, key, low, high, step = (unpack or table.unpack)(entry)
                 controls[#controls + 1] = {
                     kind = types.Slider, name = label, default = defaults[key],
                     minValue = low, maxValue = high, valueStep = step,
-                    formatter = key == 'feedScale' and FormatScale
-                        or (key == 'displaySeconds' and FormatDuration or nil),
+                    formatter = key == 'feedScale' and FormatScale or nil,
                     get = function()
                         if key == 'feedScale' then return NormalizeScale(self.settings[key]) end
                         if key == 'visibleRows' then return NormalizeVisibleRows(self.settings[key]) end
-                        if key == 'displaySeconds' then return NormalizeDuration(self.settings[key]) end
                         return self.settings[key]
                     end,
                     set = function(_, value)
                         if key == 'feedScale' then value = NormalizeScale(value) end
                         if key == 'visibleRows' then value = NormalizeVisibleRows(value) end
-                        if key == 'displaySeconds' then value = NormalizeDuration(value) end
                         ns:SetSetting('lootFeed', key, value)
                     end,
                 }
@@ -1494,19 +1471,13 @@ function Feed:SetupEditMode()
                 get = function() return self.settings.feedGrow == 'UP' end,
                 set = function(_, value) ns:SetSetting('lootFeed', 'feedGrow', value and 'UP' or 'DOWN') end,
             }
-            controls[#controls + 1] = {
-                kind = types.Checkbox, name = 'Test mode', default = false,
-                desc = 'Simulate incoming loot to preview the feed timer, fades, queue and layout.',
-                get = function() return self.settings.previewEnabled == true end,
-                set = function(_, value) self:SetTestMode(value) end,
-            }
         end
         lib:AddFrameSettings(anchor, controls)
     end
 
     if lib.AddFrameSettingsButtons then
         lib:AddFrameSettingsButtons(anchor, {{text = 'Open Loot Feed Settings', click = function()
-            if EditModeManagerFrame and EditModeManagerFrame:IsShown() then EditModeManagerFrame:Hide() end
+            if ns.EditModeVisibility then ns.EditModeVisibility:CloseEditMode() end
             ns:OpenOptions('lootFeed')
         end}})
     end

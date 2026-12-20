@@ -281,7 +281,7 @@ function Satin.CreateArc(parent, kind, side, configureNative, positionNative)
         self.visibleGainSlices = visible
 
         if self.restedCap then
-            local showRested = self.showCap and reserve > self.target
+            local showRested = self.showCap and reserve > self.target and reserve < 1
             self.restedCap:SetShown(showRested)
             if showRested then
                 local radius = (self.inner + self.outer) / 2
@@ -330,4 +330,12 @@ end
 function Satin.SyncAnimation(layout, running)
     layout.frame.satinLayout = layout
     layout.frame:SetScript('OnUpdate', running and Tick or nil)
+end
+
+function Satin.ResetProgress(layout)
+    if not layout then return end
+    for _, arc in ipairs(layout.arcs) do
+        arc.motion, arc.rangeKey, arc.target, arc.displayed = nil, nil, nil, nil
+    end
+    Satin.SyncAnimation(layout, false)
 end

@@ -253,7 +253,7 @@ end
 
 function Filters:InvalidateKnownItems(itemID)
     local function invalidate(rules)
-        if rules and rules.classID == 9 then
+        if rules and rules.knownScanComplete then
             rules.knownStatus, rules.knownScanComplete, rules.knownScanAttempts = nil, nil, 0
         end
     end
@@ -366,7 +366,7 @@ local function QueueTooltipScan(link, merchantIndex, needClass, needKnown, allow
     if not itemID then return end
     local rules = GetRules(link)
     if not rules then return end
-    needKnown = rules.classID == 9
+    needKnown = needKnown == true
     local pending = Filters.queuedItems[itemID]
     if pending then
         pending.needClass = pending.needClass or needClass
@@ -429,10 +429,10 @@ function Filters:RetryKnownScanForItem(itemID, merchantIndex)
     if not module or not module.active or not MerchantFrame or not MerchantFrame:IsShown()
         or MerchantFrame.selectedTab == 2 then return end
     local rules = self.ruleCache[tonumber(itemID)]
-    if rules and rules.classID == 9 and not rules.knownScanComplete
+    if rules and not rules.knownScanComplete
         and rules.knownScanAttempts == 1 and rules.classScanLink then
         QueueTooltipScan(rules.classScanLink, merchantIndex or rules.classScanMerchantIndex,
-            not rules.classScanComplete, true, true)
+            false, true, true)
     end
 end
 
@@ -480,6 +480,7 @@ end
 
 function Filters:ShouldHide(entry, settings)
     local info = entry.info or {}
+    if settings.hideKnown and entry.alreadyKnown == true then return true, 'known' end
     if settings.hideUnusable and (info.isUsable == false or info.isPurchasable == false) then return true, 'unusable' end
     if settings.hideSoldOut and info.numAvailable == 0 then return true, 'soldOut' end
     local hasSlotFilter = HasSlotFilter(settings)

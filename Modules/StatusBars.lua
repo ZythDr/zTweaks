@@ -23,7 +23,7 @@ local defaults = {
 	enabled = true,
 	radialEnabled = false,
 	hideNativeBars = false,
-	style = 'classic',
+	style = 'satin',
 	dayCycleStyle = 'default',
 	animateGains = true,
 	showEndpoints = true,
@@ -348,15 +348,15 @@ function StatusBars:CreateArc(parent, kind, startAngle, sweepAngle, tapered, mas
 				or SegmentThickness(band, true, angle)
 		end
 		local height = rested and across or math.max(4, across + 1.8)
-		local radius = arc.inner + height / 2 - (rested and 0 or .4)
+		-- Center the endpoint cap on the rendered band. The glow artwork can
+		-- extend beyond it, but should not move the apparent XP endpoint outward.
+		local radius = arc.inner + across / 2
 		local width = 2
 		if glow then
 			local scale = rested and GLOW_SPARK_RESTED_SCALE or 1
-			local overlap = rested and GLOW_SPARK_RESTED_INWARD_OVERLAP or GLOW_SPARK_INWARD_OVERLAP
 			height = math.max(GLOW_SPARK_RADIAL_LENGTH,
 				GLOW_SPARK_INWARD_OVERLAP + across + arc.haloOutset + GLOW_SPARK_OUTWARD_EXTENSION) * scale
 			width = GLOW_SPARK_TANGENTIAL_WIDTH * scale
-			radius = arc.inner - overlap + height / 2
 		end
 		if rested then
 			-- Align the outer edge of the tick with the reserve's endpoint.
@@ -392,7 +392,8 @@ function StatusBars:CreateArc(parent, kind, startAngle, sweepAngle, tapered, mas
 			self.sparkFrame:Hide()
 		end
 		if self.restedSpark then
-			if enabled and self.reserveVisible and self.reserveEndFraction > progress then
+			if enabled and self.reserveVisible and self.reserveEndFraction > progress
+				and self.reserveEndFraction < 1 then
 				PlaceSpark(self.restedSpark, self.restedGlow, self.restedCap, self.reserveRenderFraction or self.reserveEndFraction, glow and self.reserveColor or {.43, .72, 1}, true)
 			else
 				self.restedSpark:Hide()
@@ -835,7 +836,7 @@ local function PlaceArcHitRegions(layout, hits, host, arc, exclusions)
 end
 
 function StatusBars:CreateMinimapLayout(style)
-	local layout = {host = Minimap, style = style or 'classic'}
+	local layout = {host = Minimap, style = style or 'satin'}
 	layout.frame = CreateLayoutFrame(Minimap, (self.settings or defaults).strata)
 	if layout.style == 'satin' then
 		layout.xpArc = Satin.CreateArc(layout.frame, 'xp', 'Left', ConfigureNativeRadialStatusBar, PositionNativeStatusBar)
@@ -959,12 +960,17 @@ function StatusBars:Refresh()
 		if layout then PositionLayout(layout, nil, settings) end
 		return
 	end
-	local style = settings.style == 'satin' and Satin and 'satin' or settings.style == 'borderless' and 'borderless' or 'classic'
+	-- Modern Satin is the only supported minimap status-bar style.
+	local style = 'satin'
+	local previousStyle = layout and layout.style
 	if layout and layout.style ~= style then
 		PositionLayout(layout, nil, settings)
 		layout = nil
 	end
 	layout = layout or (self.minimapLayouts and self.minimapLayouts[style]) or self:CreateMinimapLayout(style)
+	if style == 'satin' and previousStyle and previousStyle ~= 'satin' then
+		Satin.ResetProgress(layout)
+	end
 	self.minimapLayout = layout
 	if not PositionLayout(layout, host, settings) then return end
 	local exclusions = GetMinimapControlBounds(host)
@@ -1289,6 +1295,8 @@ end
 
 function StatusBars:Initialize()
 	self.settings = ns:GetSettings('statusBars')
+	-- Migrate saved Classic Glow and Borderless preferences to the supported renderer.
+	self.settings.style = 'satin'
 	self.settings.thickness = NormalizeThickness(self.settings.thickness)
 	-- Old portrait preferences now fall back to the minimap.
 	self.settings.layout, self.settings.playerFrameStat = nil, nil

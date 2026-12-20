@@ -6,6 +6,7 @@ local DEFAULT_WIDTH, DEFAULT_HEIGHT = 780, 600
 local SIDEBAR_WIDTH, SCROLLBAR_SPACE = 186, 24
 local SIDEBAR_ROW_HEIGHT, SIDEBAR_ROW_GAP = 30, 0
 local SIDEBAR_HOVER_ALPHA = .38
+local SIDEBAR_DISABLED_LABEL_ALPHA = .55
 local SIDEBAR_GLOW_WIDTH, SIDEBAR_GLOW_ALPHA = 32, .85
 local SIDEBAR_GLOW_COLOR = {1, .8, .2}
 local SIDEBAR_SHADES = {{1, .05}, {.15, .13}}
@@ -431,7 +432,16 @@ local function RefreshNavigation()
     for key, row in pairs(window.navigation) do
         row.selected:SetShown(key == window.activeKey)
         row.hover:SetShown(row.hovered == true and key ~= window.activeKey)
-        if row.enabledGlow then row.enabledGlow:SetShown(ns:GetSettings(key).enabled == true) end
+        local settings = key ~= overview.key and ns:GetSettings(key) or nil
+        local enabled = settings and settings.enabled == true or false
+        if key == 'miscTweaks' and settings
+            and (settings.auctionSaleSoundEnabled == true or settings.auctionatorAutoscanEnabled == true) then
+            enabled = true
+        end
+        if row.enabledGlow then row.enabledGlow:SetShown(enabled) end
+        if row.label and key ~= overview.key then
+            row.label:SetAlpha(enabled and 1 or SIDEBAR_DISABLED_LABEL_ALPHA)
+        end
     end
     window.scope:SetText(ns:IsCharacterSettings() and 'Scope: This character' or 'Scope: Account-wide')
 end
@@ -473,7 +483,6 @@ local function SelectPage(entry)
     end
     local offset = previous == page and window.content:GetVerticalScroll() or page.offset or 0
     window.activeKey = entry.key
-    Geometry().page = entry.key
     if previous ~= page then window.content:SetScrollChild(page) end
     if page.Refresh then page:Refresh() end
     Relayout()
@@ -510,6 +519,7 @@ local function AddNavigation(entry)
     label:SetJustifyH('LEFT')
     label:SetWordWrap(false)
     label:SetText(entry.name)
+    row.label = label
     if entry.key ~= overview.key then
         local glow = Artwork.CreateEdgeGlow(row, mask)
         local r, g, b = unpack(SIDEBAR_GLOW_COLOR)
@@ -653,7 +663,9 @@ function ns:OpenOptions(key)
     local entry = modulesByKey[key]
     if key and key ~= overview.key and not entry then return false end
     if not entry and not key then
-        local last = Geometry().page
+        -- Keep the page in memory while this UI session is active, but don't
+        -- restore a page from SavedVariables after a reload or fresh login.
+        local last = window and window.activeKey
         entry = builders[last] and modulesByKey[last]
     end
     local frame = window or CreateWindow()
@@ -681,7 +693,10 @@ end
 
 function ns:RefreshOptionsState(key, setting)
     if not (window and window:IsShown()) then return end
-    if setting == 'enabled' then RefreshNavigation() end
+    if setting == 'enabled' or (key == 'miscTweaks'
+        and (setting == 'auctionSaleSoundEnabled' or setting == 'auctionatorAutoscanEnabled')) then
+        RefreshNavigation()
+    end
     local page = window.pages[window.activeKey]
     if page and page.Refresh and window.activeKey == key then
         page:Refresh(setting)

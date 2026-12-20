@@ -11,6 +11,17 @@ function Visibility:IsEditing()
     return lib and lib.IsInEditMode and lib:IsInEditMode() == true
 end
 
+function Visibility:CloseEditMode()
+    local manager = EditModeManagerFrame
+    if not (manager and manager.IsShown and manager:IsShown()) then return false end
+
+    -- Edit Mode is a UIPanel. Hiding it directly runs its OnHide handler, but
+    -- leaves the panel manager's stack stale and can block reopening /edit.
+    if type(HideUIPanel) == 'function' then HideUIPanel(manager)
+    else manager:Hide() end
+    return true
+end
+
 function Visibility:IsVisible(key)
     return not (self.settings and self.settings.hidden[key] == true)
 end
@@ -137,7 +148,7 @@ function Visibility:EnsurePanel()
         options:SetPoint('BOTTOMRIGHT', panel, 'BOTTOMRIGHT', -PADDING, PADDING)
         options:SetText('zTweaks Options')
         options:SetScript('OnClick', function()
-            if EditModeManagerFrame then EditModeManagerFrame:Hide() end
+            self:CloseEditMode()
             ns:OpenOptions('overview')
         end)
         self.optionsButton = options

@@ -49,14 +49,56 @@ function ns:InitializeOptions()
     ns:RegisterOptionsModule('worldMapPings', 'WorldMap Pins',
         'Share native personal map pins with your group and choose how to receive them.')
     ns:RegisterOptionsModule('miscTweaks', 'Misc Tweaks',
-        'Optional adjustments for other addons.')
+        'Small, standalone quality-of-life improvements.')
     ns:RegisterOptionsModule('waylaidCosts', 'Waylaid Costs',
         'Show the estimated cost of Waylaid Crate materials and search crate or Craftsman’s Writ materials at the Auction House.')
     local UI = ns.OptionsUI
 
     ns:RegisterOptionsPage('miscTweaks', function(page)
+        page.layout:Heading('Auction House')
+        UI.Check(page, 'zTweaksAuctionSaleSoundEnabled', 'Play a sound when an auction sells',
+            'auctionSaleSoundEnabled', 'Play a native coin sound when one of your auctions sells.')
+        local soundDropdown = UI.Choice(page, 'zTweaksAuctionSaleSoundChoice', 'Notification sound',
+            'auctionSaleSound', {{'random', 'Random'}, {'coin1', 'Coin 1'}, {'coin2', 'Coin 2'}},
+            'Choose the sound played when one of your auctions sells.', 'auctionSaleSoundEnabled')
+        local soundControl = soundDropdown:GetParent()
+        soundDropdown:ClearAllPoints()
+        soundDropdown:SetPoint('LEFT', soundControl, 'LEFT', 0, 0)
+        soundDropdown:SetSize(148, 24)
+        local preview = UI.CreateButton(soundControl, 'zTweaksAuctionSaleSoundPreview', 'Play Preview', 104,
+            function() ns.modules.miscTweaks:PlayAuctionSaleSound() end)
+        preview:SetPoint('LEFT', soundDropdown, 'RIGHT', 8, 0)
+        UI.Tooltip(preview, 'Play Preview', 'Play the currently selected notification sound.')
+        UI.Number(page, 'zTweaksAuctionSaleSoundVolume', 'Notification volume', 'auctionSaleSoundVolume',
+            0, 1, .05, '%', 'auctionSaleSoundEnabled')
+        local function RefreshPreview()
+            preview:SetEnabled(ns:GetSettings('miscTweaks').auctionSaleSoundEnabled == true)
+        end
+        page:Watch('auctionSaleSoundEnabled', RefreshPreview)
+        RefreshPreview()
+
+        page.layout:Heading('Addon Tweaks')
+        -- This controls the CraftProfit compatibility button, not the page's master styling.
         UI.Check(page, 'zTweaksMiscCraftProfitToggle', 'Show CraftProfit toggle beside Create', 'enabled',
-            'Hide or show the CraftProfit summary using the arrow beside the crafting button.')
+            'Hide or show the CraftProfit summary using the arrow beside the crafting button.', nil, false, false)
+        local enabledKey = 'auctionatorAutoscanEnabled'
+        UI.Check(page, 'zTweaksAuctionatorAutoscan', 'Enable Auctionator autoscan', enabledKey,
+            'Schedule an Auctionator full scan when you open the Auction House and a scan is due.')
+        UI.Choice(page, 'zTweaksAuctionatorScanInterval', 'Interval between autoscans', 'auctionatorScanInterval',
+            {{0, 'Every visit'}, {5, '5 minutes'}, {10, '10 minutes'}, {15, '15 minutes'},
+                {30, '30 minutes'}, {60, '60 minutes'}}, nil, enabledKey)
+        UI.Number(page, 'zTweaksAuctionatorCountdownDuration', 'Countdown duration',
+            'auctionatorCountdownDuration', 3, 10, 1, 'sec', enabledKey)
+        UI.Check(page, 'zTweaksAuctionatorBackgroundSkip', 'Click outside the countdown to skip scan',
+            'auctionatorBackgroundSkip', nil, enabledKey)
+        local notice = page.layout:Text('')
+        local function RefreshCompatibility()
+            local message = ns.AuctionatorAutoscan:GetCompatibilityNotice()
+            notice:SetText(message or '')
+            notice:SetShown(message ~= nil)
+            page:Reflow()
+        end
+        page:Watch(enabledKey, RefreshCompatibility)
     end)
 
     ns:RegisterOptionsPage('waylaidCosts', function(page)
@@ -135,9 +177,43 @@ function ns:InitializeOptions()
     ns:RegisterOptionsPage('lootFeed', function(page)
         UI.Check(page, 'zTweaksLootFeedEnabled', 'Enable Loot Feed', 'enabled',
             'Show your item pickups, gold, currency, Honor and reputation gains in a separate feed. Blizzard loot toasts remain unchanged.')
+        page.layout:Heading('Appearance and layout')
+        local styles = {}
+        for index, name in ipairs(ns.LootFeedStyles.names) do styles[index] = {index, name} end
+        UI.Choice(page, 'zTweaksLootFeedStyle', 'Feed style', 'style', styles, nil, 'enabled')
+        UI.Choice(page, 'zTweaksLootFeedSide', 'Feed alignment', 'feedSide',
+            {{'LEFT', 'Left'}, {'RIGHT', 'Right'}}, nil, 'enabled')
+        UI.Choice(page, 'zTweaksLootFeedStrata', 'Frame strata', 'feedStrata', {
+            {'BACKGROUND', 'Background'}, {'LOW', 'Low'}, {'MEDIUM', 'Medium'}, {'HIGH', 'High'},
+            {'DIALOG', 'Dialog'}, {'FULLSCREEN', 'Fullscreen'},
+            {'FULLSCREEN_DIALOG', 'Fullscreen Dialog'}, {'TOOLTIP', 'Tooltip'},
+        }, 'Choose how high the loot feed draws relative to other interface frames.', 'enabled')
+        UI.Number(page, 'zTweaksLootFeedScale', 'Scale', 'feedScale', .5, 2, .1, 'x', 'enabled')
+        UI.Number(page, 'zTweaksLootFeedWidth', 'Width', 'feedWidth', 240, 520, 10, 'px', 'enabled')
+        UI.Number(page, 'zTweaksLootFeedRowHeight', 'Row height (%)', 'rowHeightPercent', 70, 150, 5, '', 'enabled')
+        UI.Number(page, 'zTweaksLootFeedVisibleRows', 'Rows to show', 'visibleRows', 1, 10, 1, 'rows', 'enabled')
+        UI.Choice(page, 'zTweaksLootFeedGrowth', 'Growth direction', 'feedGrow',
+            {{'UP', 'Up'}, {'DOWN', 'Down'}}, nil, 'enabled')
+
+        page.layout:Heading('Feed content')
+        local qualityChoices = {{-1, 'Any quality'}}
+        for quality = 0, 8 do
+            if ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
+                qualityChoices[#qualityChoices + 1] = {
+                    quality, _G['ITEM_QUALITY' .. quality .. '_DESC'] or ('Quality ' .. quality),
+                }
+            end
+        end
+        UI.Choice(page, 'zTweaksLootFeedMinimumQuality', 'Minimum item quality', 'minimumQuality', qualityChoices,
+            'Items below this quality are omitted from the feed.', 'enabled')
+        UI.Number(page, 'zTweaksLootFeedDisplayDuration', 'Display duration', 'displaySeconds',
+            1, 10, 1, 'sec', 'enabled')
+
+        page.layout:Heading('Preview')
+        UI.Check(page, 'zTweaksLootFeedPreviewMode', 'Preview while in Edit Mode', 'previewEnabled',
+            'Simulate incoming loot to preview the feed timer, fades, queue and layout.', 'enabled')
         UI.Action(page, 'zTweaksLootFeedTest', 'Test Loot Feed', 180, function() ns.LootFeed.Test() end, 'enabled')
-        page.layout:Text('Use Edit Mode to adjust style, layout, visible row count, minimum item quality, '
-            .. 'display duration, scale, width and growth. Use /zt feed clear to clear a test.')
+        page.layout:Text('Use Edit Mode to position the feed. Use /zt feed clear to clear a test.')
     end)
 
     ns:RegisterOptionsPage('lootHistory', function(page)
@@ -220,7 +296,6 @@ function ns:InitializeOptions()
         ns:BuildWorldMapPinsOptions(page, UI)
     end)
 
-    local STYLE_CHOICES = {{'classic', 'Classic Glow'}, {'borderless', 'Borderless'}, {'satin', 'Modern Satin'}}
     local DAY_CYCLE_STYLE_CHOICES = {{'default', 'Default'}, {'compact', 'Compact'}}
     local STRATA_CHOICES = {
         {'BACKGROUND', 'Background'}, {'LOW', 'Low'}, {'MEDIUM', 'Medium'}, {'HIGH', 'High'},
@@ -242,7 +317,7 @@ function ns:InitializeOptions()
                 for _, refresh in pairs(refreshers) do refresh(settings) end
             end
             for _, control in ipairs(activeControls) do control:SetShown(settings.radialEnabled == true) end
-            panel:SetHeight(settings.radialEnabled and 270 or 112)
+            panel:SetHeight(settings.radialEnabled and 238 or 112)
         end
         local function AddCheckbox(name, label, setting)
             local row = CreateFrame('Frame', name .. suffix, panel, 'EditModeSettingCheckboxTemplate')
@@ -296,7 +371,6 @@ function ns:InitializeOptions()
         AddCheckbox('zTweaksStatusBarsToggle', 'Enable Minimap Status Bars', 'radialEnabled')
         AddDropdown('zTweaksMinimapDayCycleStyle', 'Day/Night Indicator', 'dayCycleStyle', DAY_CYCLE_STYLE_CHOICES, true)
         AddCheckbox('zTweaksStatusBarHideNativeToggle', 'Hide Blizzard XP & Reputation Bars', 'hideNativeBars')
-        AddDropdown('zTweaksStatusBarStyleButton', 'Visual Style', 'style', STYLE_CHOICES)
         AddCheckbox('zTweaksStatusBarAnimateGains', 'Animate Gains', 'animateGains')
 
         local label = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightMedium')
@@ -339,7 +413,6 @@ function ns:InitializeOptions()
             'radialEnabled')
 
         page.layout:Heading('Appearance')
-        UI.Choice(page, 'zTweaksStatusBarStyleButton', 'Visual style', 'style', STYLE_CHOICES, nil, 'radialEnabled')
         UI.Number(page, 'zTweaksStatusBarThicknessSlider', 'Bar thickness', 'thickness', 4, 20, 2, 'px', 'radialEnabled')
         UI.Choice(page, 'zTweaksStatusBarStrataButton', 'Bar strata', 'strata', STRATA_CHOICES, nil, 'radialEnabled')
 

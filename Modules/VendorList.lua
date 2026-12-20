@@ -5,7 +5,8 @@ local VendorList = {rows = {}, entries = {}, visibleEntries = {}, active = false
 local slotDefaults = {}
 for _, option in ipairs(ns.VendorFilters.slotOptions) do slotDefaults[option.key] = true end
 ns:RegisterModule('vendorList', VendorList, {
-    enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false, favoritesOnly = false,
+    enabled = true, rowHeight = 24, hideUnusable = false, hideSoldOut = false,
+    hideKnown = false, favoritesOnly = false,
     prioritizeFavorites = true, prioritizeTrackedReagents = true, prioritizeSelectedReagents = true,
     prioritizeQuestItems = true,
     reorderAnimation = 'fast',
@@ -25,7 +26,8 @@ ns:RegisterModule('vendorList', VendorList, {
 })
 local updateEvents = {'MERCHANT_UPDATE', 'MERCHANT_FILTER_ITEM_UPDATE', 'PLAYER_MONEY',
     'BAG_UPDATE_DELAYED', 'CURRENCY_DISPLAY_UPDATE', 'GET_ITEM_INFO_RECEIVED'}
-local knownItemEvents = {'SPELLS_CHANGED', 'NEW_RECIPE_LEARNED', 'LEARNED_SPELL_IN_TAB'}
+local knownItemEvents = {'SPELLS_CHANGED', 'NEW_RECIPE_LEARNED', 'LEARNED_SPELL_IN_TAB',
+    'NEW_PET_ADDED', 'NEW_MOUNT_ADDED', 'NEW_TOY_ADDED', 'COMPANION_LEARNED'}
 local QUANTITY_BUTTON_WIDTH = 14
 local ITEM_ICON_LEFT_INSET = 5
 local ROW_LEFT_EXTENSION = 2
@@ -67,7 +69,7 @@ local REORDER_PRESETS = {
         filter = {membershipDuration = 0.200, displacedDuration = 0.500, distance = 0.25}},
 }
 local FILTER_SETTINGS = {
-    hideUnusable = true, hideSoldOut = true, favoritesOnly = true,
+    hideUnusable = true, hideSoldOut = true, hideKnown = true, favoritesOnly = true,
     filterProfessions = true, filterClasses = true, slots = true,
 }
 local REORDER_DEPARTURE_FRACTION, REORDER_DISPLACED_FRACTION = 0.52, 0.94
@@ -2240,7 +2242,7 @@ end
 
 function VendorList:HasActiveFilters()
     local settings = ns:GetSettings('vendorList')
-    if settings.hideUnusable or settings.hideSoldOut or settings.favoritesOnly
+    if settings.hideUnusable or settings.hideSoldOut or settings.hideKnown or settings.favoritesOnly
         or settings.filterProfessions or settings.filterClasses then
         return true
     end
@@ -2260,6 +2262,7 @@ function VendorList:ResetFilters()
     local settings = ns:GetSettings('vendorList')
     settings.hideUnusable = false
     settings.hideSoldOut = false
+    settings.hideKnown = false
     settings.favoritesOnly = false
     settings.filterProfessions = false
     settings.filterClasses = false
@@ -2386,6 +2389,8 @@ function VendorList:CreateFilterDropdown()
                 'Hide items this character cannot use or purchase.')
             addCheckbox('In stock only', 'hideSoldOut',
                 'Hide items the vendor is currently sold out of.')
+            addCheckbox('Hide Already Known', 'hideKnown',
+                'Hide learnable items this character has already learned, including recipes, pets, and mounts.')
             addCheckbox(FAVORITES_FILTER_LABEL, 'favoritesOnly', FAVORITES_FILTER_DESCRIPTION)
             root:CreateDivider()
             addCheckbox('Hide recipes for other professions', 'filterProfessions',
@@ -2443,6 +2448,9 @@ function VendorList:CreateFilterDropdown()
             AddLegacyCheckbox(level, 'In stock only', settings.hideSoldOut,
                 function() ToggleSetting('hideSoldOut') end,
                 'Hide items the vendor is currently sold out of.')
+            AddLegacyCheckbox(level, 'Hide Already Known', settings.hideKnown,
+                function() ToggleSetting('hideKnown') end,
+                'Hide learnable items this character has already learned, including recipes, pets, and mounts.')
             AddLegacyCheckbox(level, FAVORITES_FILTER_LABEL, settings.favoritesOnly,
                 function() ToggleSetting('favoritesOnly') end, FAVORITES_FILTER_DESCRIPTION)
             UIDropDownMenu_AddButton({text=' ', isTitle=true, notCheckable=true}, level)
