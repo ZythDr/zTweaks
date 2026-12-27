@@ -23,7 +23,7 @@ function extensionMixin:Update(systemID, subSystemID)
 	local numSettings = self:UpdateSettings()
 	if numSettings == 0 then
 		self.Buttons:ClearAllPoints()
-		self.Buttons:SetPoint('TOP', 0, -20)
+		self.Buttons:SetPoint('TOP', 0, -36)
 	else
 		self.Buttons:ClearAllPoints()
 		self.Buttons:SetPoint('TOP', self.Settings, 'BOTTOM', 0, -2)
@@ -126,9 +126,14 @@ function internal:CreateExtension()
 	extension.Border = extensionBorder
 
 	local extensionSettings = CreateFrame('Frame', nil, extension, 'VerticalLayoutFrame')
-	extensionSettings:SetPoint('TOP', 0, -15)
+	extensionSettings:SetPoint('TOP', 0, -36)
 	extensionSettings.spacing = 2
 	extension.Settings = extensionSettings
+
+	local extensionTitle = extension:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight')
+	extensionTitle:SetPoint('TOP', 0, -12)
+	extensionTitle:SetText('zTweaks')
+	extension.Title = extensionTitle
 
 	local resetSettingsButton = CreateFrame('Button', nil, extensionSettings, 'EditModeSystemSettingsDialogButtonTemplate')
 	resetSettingsButton:SetText(RESET_TO_DEFAULT)

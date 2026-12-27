@@ -736,7 +736,9 @@ end
 
 local function CreateLayoutFrame(host, strata)
 	WatchHost(host)
-	local frame = CreateFrame('Frame', nil, UIParent)
+	-- Parenting to the minimap lets its alpha (including Edit Mode fade and
+	-- combat visibility changes inherited from MinimapCluster) apply naturally.
+	local frame = CreateFrame('Frame', nil, host or UIParent)
 	frame:EnableMouse(false)
 	frame:SetFrameStrata(NormalizeStrata(strata))
 	frame:SetSize(host and host:GetWidth() or 0, host and host:GetHeight() or 0)
@@ -871,9 +873,8 @@ local function PositionLayout(layout, host, settings)
 	layout.frame:SetFrameStrata(NormalizeStrata(settings.strata))
 	layout.frame:SetFrameLevel(math.max(1, GetHostFrameLevel(host) - 2))
 	layout.frame:SetPoint('CENTER', host, 'CENTER', 0, 0)
-	if host.GetEffectiveScale and UIParent.GetEffectiveScale then
-		layout.frame:SetScale(host:GetEffectiveScale() / UIParent:GetEffectiveScale())
-	end
+	-- The layout frame is a child of the host, so it already inherits its scale.
+	layout.frame:SetScale(1)
 	layout.frame:SetSize(host:GetWidth(), host:GetHeight())
 	layout.frame:Show()
 	return true
@@ -1222,6 +1223,50 @@ local function SetNativeTrackingContainerHidden(self, container, hidden)
 	end
 end
 
+local function SetNativeTrackingMouseHidden(self, container, hidden)
+	if not container then return end
+	self.nativeTrackingMouseStates = self.nativeTrackingMouseStates or {}
+	local states = self.nativeTrackingMouseStates[container]
+	if hidden and not states then
+		states = {}
+		self.nativeTrackingMouseStates[container] = states
+	elseif not hidden and not states then
+		return
+	end
+
+	local function update(frame)
+		if not frame then return end
+		if type(frame.EnableMouse) == 'function' then
+			local original = states[frame]
+			if hidden then
+				if original == nil and type(frame.IsMouseEnabled) == 'function' then
+					local ok, enabled = pcall(function()
+						return frame:IsMouseEnabled() == true
+					end)
+					if ok then
+						original = enabled
+						states[frame] = original
+					end
+				end
+				if original ~= nil then pcall(frame.EnableMouse, frame, false) end
+			elseif original ~= nil then
+				pcall(frame.EnableMouse, frame, original)
+				states[frame] = nil
+			end
+		end
+
+		if type(frame.GetChildren) == 'function' then
+			local ok, children = pcall(function() return {frame:GetChildren()} end)
+			if ok then
+				for index = 1, #children do update(children[index]) end
+			end
+		end
+	end
+
+	update(container)
+	if not hidden then self.nativeTrackingMouseStates[container] = nil end
+end
+
 local function SetNativeTrackingMoverHidden(self, container, hidden)
 	local selection = container and container.Selection
 	if not (selection and selection.HookScript and selection.IsShown and selection.Hide and selection.Show) then return end
@@ -1259,6 +1304,8 @@ function StatusBars:UpdateNativeBarVisibility()
 	local hidden = settings.enabled == true and settings.radialEnabled == true and settings.hideNativeBars == true
 	SetNativeTrackingContainerHidden(self, MainStatusTrackingBarContainer, hidden)
 	SetNativeTrackingContainerHidden(self, SecondaryStatusTrackingBarContainer, hidden)
+	SetNativeTrackingMouseHidden(self, MainStatusTrackingBarContainer, hidden)
+	SetNativeTrackingMouseHidden(self, SecondaryStatusTrackingBarContainer, hidden)
 	SetNativeTrackingMoverHidden(self, MainStatusTrackingBarContainer, hidden)
 	SetNativeTrackingMoverHidden(self, SecondaryStatusTrackingBarContainer, hidden)
 end

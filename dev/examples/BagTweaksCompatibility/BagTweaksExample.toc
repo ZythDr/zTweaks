@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: Bag Tweaks Example Adapter
+## Notes: Minimal example adapter for a bag addon's public API
+## OptionalDeps: zTweaks, ExampleBags
+
+BagTweaksExample.lua

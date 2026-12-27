@@ -61,19 +61,37 @@ end
 
 local function Depend(page, key, apply)
     if not key then return end
-    local function Refresh() apply(Get(page, key) == true) end
-    page:Watch(key, Refresh)
+    local function Refresh()
+        local active
+        if type(key) == 'function' then active = key(page)
+        else active = Get(page, key) == true end
+        apply(active == true)
+    end
+    if type(key) == 'string' then page:Watch(key, Refresh) end
+    if type(key) == 'function' then
+        page:Watch('enabled', Refresh)
+        page:Watch('integrationMode', Refresh)
+        page:Watch('openLootablesEnabled', Refresh)
+        page:Watch('deleteCheapestEnabled', Refresh)
+        page:Watch('autoSellEnabled', Refresh)
+    end
     Refresh()
 end
 
-function UI.Check(page, name, label, setting, description, dependsOn, managesAvailability, masterStyle)
+function UI.NewBadge(parent, id)
+    return ns:CreateNewBadge(parent, id)
+end
+
+function UI.Check(page, name, label, setting, description, dependsOn, managesAvailability, masterStyle, newBadgeId)
     local row = CreateFrame('Frame', nil, page)
     if masterStyle == nil then masterStyle = setting == 'enabled' end
     local check = UI.CreateCheckbox(row, name, label, masterStyle)
+    local badge = newBadgeId and UI.NewBadge(row, newBadgeId)
+    if badge then badge:SetPoint('RIGHT', row, 'RIGHT', -2, 0) end
     local indent = dependsOn and DEPENDENT_INSET or 0
     check:SetPoint('LEFT', row, 'LEFT', indent, 0)
     page.layout:Add(row, function(width)
-        check.Text:SetWidth(math.max(1, width - 28 - indent))
+        check.Text:SetWidth(math.max(1, width - 28 - indent - (badge and badge:GetWidth() + FIELD_GAP or 0)))
         return math.max(26, check.Text:GetStringHeight() + 6)
     end)
     check:SetScript('OnClick', function(self) Set(page, setting, self:GetChecked() == true) end)
@@ -104,7 +122,7 @@ end
 
 -- Label and control share a column boundary at comfortable widths. At minimum
 -- width they stack, and the control keeps the numeric field beside its slider.
-local function Form(page, label, preferredWidth, dependsOn, swatchName)
+local function Form(page, label, preferredWidth, dependsOn, swatchName, newBadgeId)
     local row = CreateFrame('Frame', nil, page)
     local caption = row:CreateFontString(nil, 'ARTWORK', UI.labelFont)
     caption:SetJustifyH('LEFT')
@@ -117,17 +135,23 @@ local function Form(page, label, preferredWidth, dependsOn, swatchName)
         swatch = CreateFrame('Button', swatchName, row, 'ColorSwatchTemplate')
         swatch:SetSize(SWATCH_WIDTH, SWATCH_WIDTH)
     end
+    local badge = newBadgeId and UI.NewBadge(row, newBadgeId)
     page.layout:Add(row, function(width)
         local stacked = width < FORM_WIDTH
         local x = stacked and indent or LABEL_WIDTH + LABEL_GAP
         local labelWidth = (stacked and width or LABEL_WIDTH) - indent
         local textInset = swatch and SWATCH_WIDTH + FIELD_GAP or 0
-        caption:SetWidth(math.max(1, labelWidth - textInset))
+        local badgeInset = badge and badge:GetWidth() + FIELD_GAP or 0
+        caption:SetWidth(math.max(1, labelWidth - textInset - badgeInset))
         local labelHeight = math.max(swatch and SWATCH_WIDTH or 1, caption:GetStringHeight())
         local height = stacked and labelHeight + FIELD_GAP + ROW_HEIGHT or math.max(labelHeight, ROW_HEIGHT)
         local labelY = (stacked and labelHeight or height) / 2
         caption:ClearAllPoints()
         caption:SetPoint('LEFT', row, 'TOPLEFT', indent + textInset, -labelY)
+        if badge then
+            badge:ClearAllPoints()
+            badge:SetPoint('LEFT', caption, 'LEFT', caption:GetStringWidth() + FIELD_GAP, 0)
+        end
         if swatch then
             swatch:ClearAllPoints()
             swatch:SetPoint('LEFT', row, 'TOPLEFT', indent, -labelY)
@@ -140,8 +164,8 @@ local function Form(page, label, preferredWidth, dependsOn, swatchName)
     return control, row, swatch
 end
 
-function UI.Dropdown(page, name, label, description, dependsOn)
-    local control, row = Form(page, label, CONTROL_WIDTH, dependsOn)
+function UI.Dropdown(page, name, label, description, dependsOn, newBadgeId)
+    local control, row = Form(page, label, CONTROL_WIDTH, dependsOn, nil, newBadgeId)
     local dropdown = CreateFrame('DropdownButton', name, control, 'WowStyle1DropdownTemplate')
     dropdown:SetSize(CONTROL_WIDTH, ROW_HEIGHT)
     dropdown:SetAllPoints(control)
@@ -154,18 +178,35 @@ function UI.Dropdown(page, name, label, description, dependsOn)
     return dropdown
 end
 
-function UI.Choice(page, name, label, setting, choices, description, dependsOn)
-    local dropdown = UI.Dropdown(page, name, label, description, dependsOn)
-    local labels = {}
-    for _, choice in ipairs(choices) do labels[choice[1]] = choice[2] end
+function UI.Choice(page, name, label, setting, choices, description, dependsOn, newBadgeId)
+    local dropdown = UI.Dropdown(page, name, label, description, dependsOn, newBadgeId)
+    local function CurrentChoices()
+        if type(choices) == 'function' then
+            local ok, result = pcall(choices)
+            if ok and type(result) == 'table' then return result end
+            return {}
+        end
+        return choices
+    end
+    local function Labels()
+        local labels = {}
+        for _, choice in ipairs(CurrentChoices()) do labels[choice[1]] = choice[2] end
+        return labels
+    end
     local function Selected()
+        local available = CurrentChoices()
+        local labels = Labels()
         local value = Get(page, setting)
         if labels[value] then return value end
-        return choices[1][1]
+        return available[1] and available[1][1]
     end
-    local function Refresh() dropdown:OverrideText(labels[Selected()]) end
+    local function Refresh()
+        local labels = Labels()
+        dropdown:OverrideText(labels[Selected()] or '')
+    end
+    dropdown.RefreshChoices = Refresh
     dropdown:SetupMenu(function(_, menu)
-        for _, choice in ipairs(choices) do
+        for _, choice in ipairs(CurrentChoices()) do
             menu:CreateRadio(choice[2],
                 function(value) return Selected() == value end,
                 function(value) Set(page, setting, value) end, choice[1])
@@ -176,8 +217,8 @@ function UI.Choice(page, name, label, setting, choices, description, dependsOn)
     return dropdown
 end
 
-function UI.Number(page, name, label, setting, minimum, maximum, step, unit, dependsOn, colorSetting, swatchName)
-    local control, row, swatch = Form(page, label, CONTROL_WIDTH + NUMERIC_SUFFIX, dependsOn, swatchName)
+function UI.Number(page, name, label, setting, minimum, maximum, step, unit, dependsOn, colorSetting, swatchName, newBadgeId)
+    local control, row, swatch = Form(page, label, CONTROL_WIDTH + NUMERIC_SUFFIX, dependsOn, swatchName, newBadgeId)
     local slider = CreateFrame('Frame', name, control, 'MinimalSliderWithSteppersTemplate')
     slider:SetSize(CONTROL_WIDTH, SLIDER_HEIGHT)
     slider:SetPoint('LEFT', control, 'LEFT', 0, 0)

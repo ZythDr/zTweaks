@@ -10,6 +10,7 @@ local events, bus, scanEvents, signalNames, overlay, visit, scanSession
 local activeScans = {}
 local guardedAuctionatorSearchBox
 local RestoreAuctionatorSearchFocus
+local InstallAuctionatorInventoryActionHooks
 
 local function Settings()
     return ns:GetSettings('miscTweaks')
@@ -77,8 +78,82 @@ local function Dismiss(restoreSearchFocus)
     end
 end
 
+local function GetSkipScanButtonText()
+    return Settings().auctionatorSkipPostponesNextScan and 'Postpone Scan' or 'Skip Scan'
+end
+
+local function UpdateSkipButtonPresentation()
+    if not overlay or not overlay.skipScan then return end
+    overlay.skipScan:SetText(overlay.state == 'scanning' and 'Hide Progress' or GetSkipScanButtonText())
+end
+
+local function SkipCountdownButton(button)
+    if Settings().auctionatorSkipPostponesNextScan and visit and not visit.done
+        and overlay and overlay:IsVisible() and overlay.state == 'countdown' and visit.realmKey then
+        local skipped = zTweaksDB.auctionatorLastSkippedScan or {}
+        zTweaksDB.auctionatorLastSkippedScan = skipped
+        skipped[visit.realmKey] = time()
+    end
+    if button and GameTooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    Dismiss(true)
+end
+
+local function GetSkipScanTooltipText()
+    local settings = Settings()
+    if not settings.auctionatorSkipPostponesNextScan then
+        return 'Skip autoscan for this Auction House visit.'
+    end
+    local minutes = tonumber(settings.auctionatorScanInterval) or 0
+    if minutes > 0 then
+        return ('Postpone autoscan for %d minute%s.'):format(minutes, minutes == 1 and '' or 's')
+    end
+    return 'Postpone autoscan until your next Auction House visit.'
+end
+
+local function CancelCountdownForAuctionAction()
+    if visit and not visit.done and overlay and overlay:IsVisible() and overlay.state == 'countdown' then
+        -- This is a user action, so do not restore focus to the search field:
+        -- actions such as selecting a bag item for sale should remain in control.
+        Dismiss()
+    end
+end
+
+local hookedAuctionHouseTabs = {}
+local auctionHouseTabShowHookInstalled = false
+
+local function CancelCountdownForTabClick()
+    if Settings().auctionatorBackgroundSkip then CancelCountdownForAuctionAction() end
+end
+
+local function HookAuctionHouseTabButtons(tabs)
+    if type(tabs) ~= 'table' then return end
+    for _, tab in ipairs(tabs) do
+        if tab and not hookedAuctionHouseTabs[tab] and type(tab.HookScript) == 'function' then
+            tab:HookScript('OnMouseUp', CancelCountdownForTabClick)
+            hookedAuctionHouseTabs[tab] = true
+        end
+    end
+end
+
+local function InstallAuctionHouseTabHooks()
+    local house = AuctionHouseFrame
+    if not house then return end
+    if not auctionHouseTabShowHookInstalled and type(house.HookScript) == 'function' then
+        house:HookScript('OnShow', function()
+            HookAuctionHouseTabButtons(AuctionHouseFrame and AuctionHouseFrame.Tabs)
+            local container = _G and _G.AuctionatorAHTabsContainer
+            HookAuctionHouseTabButtons(container and container.Tabs)
+        end)
+        auctionHouseTabShowHookInstalled = true
+    end
+
+    HookAuctionHouseTabButtons(house.Tabs)
+    local container = _G and _G.AuctionatorAHTabsContainer
+    HookAuctionHouseTabButtons(container and container.Tabs)
+end
+
 local function SetScanProgress(request, progress)
-    if scanSession ~= request or request.state ~= 'scanning' or request.visit ~= visit
+    if not request or scanSession ~= request or not overlay or request.state ~= 'scanning' or request.visit ~= visit
         or request.visit.done or request.overlay ~= overlay or not overlay:IsVisible() then return end
     progress = tonumber(progress)
     if not progress or progress ~= progress then return end
@@ -89,7 +164,7 @@ local function SetScanProgress(request, progress)
 end
 
 local function BeginScanOverlay(request)
-    if scanSession ~= request or request.visit ~= visit or request.visit.done
+    if not request or scanSession ~= request or not overlay or request.visit ~= visit or request.visit.done
         or request.overlay ~= overlay or not overlay:IsVisible() then return false end
     request.state = 'scanning'
     overlay.state = 'scanning'
@@ -130,7 +205,10 @@ end
 function Autoscan:ReceiveEvent(event, eventData)
     local signal = scanEvents and scanEvents[event]
     if not signal then return end
-    if signal.kind == 'ScanStart' then
+    if signal.kind == 'UserAction' then
+        CancelCountdownForAuctionAction()
+        return
+    elseif signal.kind == 'ScanStart' then
         activeScans[signal.scanner] = true
         local request = scanSession
         if request and request.state == 'requested' and request.scanner == signal.scanner
@@ -173,7 +251,14 @@ function Autoscan:ReceiveEvent(event, eventData)
 end
 
 local function ListenToAuctionator(addon)
-    if bus or not addon then return end
+    if not addon then return end
+    if bus then
+        -- Auctionator may load before Blizzard creates AuctionHouseFrame and
+        -- its tabs. Retry UI hooks on later calls even after bus registration.
+        InstallAuctionatorInventoryActionHooks(addon)
+        InstallAuctionHouseTabHooks()
+        return
+    end
     bus, scanEvents, signalNames = addon.EventBus, {}, {}
     for _, scanner in ipairs(SCANNERS) do
         for _, kind in ipairs({'ScanStart', 'ScanProgress', 'ScanComplete', 'ScanFailed'}) do
@@ -184,7 +269,34 @@ local function ListenToAuctionator(addon)
             end
         end
     end
+
+    local function AddUserActionEvents(source, keys)
+        for _, key in ipairs(keys) do
+            local name = source and source[key]
+            if type(name) == 'string' and not scanEvents[name] then
+                scanEvents[name] = {kind = 'UserAction'}
+                signalNames[#signalNames + 1] = name
+            end
+        end
+    end
+    -- These Auctionator signals are emitted by deliberate selling, buying,
+    -- searching and cancellation actions. Ignore passive result/throttle
+    -- updates so normal AH initialization cannot cancel the countdown.
+    AddUserActionEvents(addon.Selling and addon.Selling.Events, {
+        'BagItemClicked', 'ClearBagItem', 'RequestPost', 'ConfirmPost', 'SkipItem',
+        'PriceSelected', 'SellSearchStart', 'AuctionCreated',
+    })
+    AddUserActionEvents(addon.Buying and addon.Buying.Events, {
+        'ShowItemBuy', 'ShowItemConfirmation', 'ShowCommodityBuy', 'SelectCommodityRow',
+    })
+    AddUserActionEvents(addon.Cancelling and addon.Cancelling.Events, {
+        'RequestCancel', 'RequestCancelUndercut', 'CancelConfirmed',
+    })
+    local shoppingTab = addon.Shopping and addon.Shopping.Tab
+    AddUserActionEvents(shoppingTab and shoppingTab.Events, {'SearchStart'})
     bus:Register(Autoscan, signalNames)
+    InstallAuctionatorInventoryActionHooks(addon)
+    InstallAuctionHouseTabHooks()
 end
 
 local function Scanning(addon)
@@ -192,6 +304,45 @@ local function Scanning(addon)
     return next(activeScans) ~= nil
         or (state.FullScanFrameRef and state.FullScanFrameRef.inProgress)
         or (state.IncrementalScanFrameRef and state.IncrementalScanFrameRef.doingFullScan)
+end
+
+local inventoryActionHooksInstalled = false
+InstallAuctionatorInventoryActionHooks = function(addon)
+    if inventoryActionHooksInstalled or not hooksecurefunc then return end
+    local config, utilities = addon and addon.Config, addon and addon.Utilities
+    local options = config and config.Options
+    if not (config and type(config.Get) == 'function' and options and options.SELLING_BAG_SELECT_SHORTCUT
+        and utilities and type(utilities.IsShortcutActive) == 'function') then return end
+
+    local function IsSellingShortcut(button)
+        return button and AuctionHouseFrame and AuctionHouseFrame:IsVisible()
+            and utilities.IsShortcutActive(config.Get(options.SELLING_BAG_SELECT_SHORTCUT), button)
+    end
+    local function IsCountdownActive()
+        return visit and not visit.done and overlay and overlay:IsVisible() and overlay.state == 'countdown'
+    end
+    local function OnContainerItemClick(_, button)
+        if IsCountdownActive() and IsSellingShortcut(button) then CancelCountdownForAuctionAction() end
+    end
+
+    local installed = false
+    if type(_G.ContainerFrameItemButton_OnClick) == 'function' then
+        hooksecurefunc(_G, 'ContainerFrameItemButton_OnClick', OnContainerItemClick)
+        installed = true
+    end
+    if type(_G.ContainerFrameItemButton_OnModifiedClick) == 'function' then
+        hooksecurefunc(_G, 'ContainerFrameItemButton_OnModifiedClick', OnContainerItemClick)
+        installed = true
+    end
+    if type(_G.HandleModifiedItemClick) == 'function' and type(GetMouseButtonClicked) == 'function' then
+        hooksecurefunc(_G, 'HandleModifiedItemClick', function()
+            if IsCountdownActive() and IsSellingShortcut(GetMouseButtonClicked()) then
+                CancelCountdownForAuctionAction()
+            end
+        end)
+        installed = true
+    end
+    inventoryActionHooksInstalled = installed
 end
 
 local function SelectedScanner(addon)
@@ -415,9 +566,19 @@ local function CreateOverlay(parent)
     frame.scanNow = ns.OptionsUI.CreateButton(panel, nil, 'Scan Now', 116, function() UpdateCountdown(true) end)
     frame.scanNow:SetPoint('TOPRIGHT', panel, 'TOP', -6, -91)
     ApplyNativeRedButton(frame.scanNow)
-    local skip = ns.OptionsUI.CreateButton(panel, nil, 'Skip Scan', 116, function() Dismiss(true) end)
+    local skip = ns.OptionsUI.CreateButton(panel, nil, GetSkipScanButtonText(), 116, SkipCountdownButton)
     skip:SetPoint('TOPLEFT', panel, 'TOP', 6, -91)
     ApplyNativeRedButton(skip)
+    skip:HookScript('OnEnter', function(self)
+        GameTooltip:SetOwner(self, 'ANCHOR_TOP')
+        GameTooltip:SetText(self:GetText())
+        GameTooltip:AddLine(overlay.state == 'scanning'
+            and 'Hide the progress overlay; the scan continues.' or GetSkipScanTooltipText(), 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    skip:HookScript('OnLeave', function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     frame.skipScan = skip
     frame.instruction = panel:CreateFontString(nil, 'ARTWORK', 'GameFontHighlightSmall')
     frame.instruction:SetPoint('TOPLEFT', panel, 'TOPLEFT', 20, -132)
@@ -466,13 +627,20 @@ local function Schedule()
 
     local settings = Settings()
     local interval = settings.auctionatorScanInterval * 60
+    local realmKey = addon.Variables.GetConnectedRealmRoot()
     local saved = zTweaksDB.auctionatorLastSuccessfulScan
-    local last = saved and saved[addon.Variables.GetConnectedRealmRoot()]
+    local last = saved and saved[realmKey]
+    if settings.auctionatorSkipPostponesNextScan then
+        local skipped = zTweaksDB.auctionatorLastSkippedScan
+        local lastSkipped = skipped and skipped[realmKey]
+        if lastSkipped and (not last or lastSkipped > last) then last = lastSkipped end
+    end
     if last and interval > 0 and time() - last < interval then Dismiss(); return end
 
     overlay = overlay or CreateOverlay(house)
     local duration = NormalizeCountdownDuration(settings.auctionatorCountdownDuration)
     settings.auctionatorCountdownDuration = duration
+    visit.realmKey = realmKey
     scanSession = nil
     overlay.state = 'countdown'
     visit.deadline, visit.nextCheck = GetTime() + duration, 0
@@ -483,7 +651,7 @@ local function Schedule()
     overlay.scanNow:ClearAllPoints()
     overlay.scanNow:SetPoint('TOPRIGHT', overlay.panel, 'TOP', -6, -91)
     overlay.scanNow:Show()
-    overlay.skipScan:SetText('Skip Scan')
+    UpdateSkipButtonPresentation()
     overlay.skipScan:ClearAllPoints()
     overlay.skipScan:SetPoint('TOPLEFT', overlay.panel, 'TOP', 6, -91)
     overlay.instruction:SetText('Click outside this panel to skip.')
@@ -527,6 +695,9 @@ end
 function Autoscan:Refresh(setting)
     if setting == 'auctionatorBackgroundSkip' then
         if overlay then overlay.instruction:SetShown(Settings().auctionatorBackgroundSkip) end
+        return
+    elseif setting == 'auctionatorSkipPostponesNextScan' then
+        UpdateSkipButtonPresentation()
         return
     end
     if not Settings().auctionatorAutoscanEnabled then

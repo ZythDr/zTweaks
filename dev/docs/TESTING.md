@@ -21,6 +21,9 @@ Check the modules that interact with Blizzard UI in WoW Forever after `/reload`.
 
 - **Edit Mode Tweaks:** confirm Ctrl+R still toggles the native FPS counter,
   move it in Edit Mode, and check the fade controls out of combat and in combat.
+  With fading enabled, verify action buttons still show tooltips, accept left
+  and right clicks, activate spells, and drag while unlocked. Repeat while
+  entering and leaving combat and Edit Mode, then disable fading.
 - **Vendor List:** check large inventories, limited stock, stack purchases,
   alternate currencies, recipe vendors, class-restricted items, buyback, both
   row layouts, and filters. Check selected recipe priority with both windows
@@ -101,3 +104,16 @@ simulation. Use two Forever clients on the same updated build for live checks.
    either addon. Compare the map dimensions and button spacing in both
    display sizes. Test the two atlas states, the tooltip and module
    disablement while the map is open.
+
+### Bag Tweaks
+
+Run the focused regression cases with `lua dev/tests/run.lua . 'Bag Tweaks dry run reports candidates without item actions'` and select another `Bag Tweaks ...` test name to run a specific case. The default dry-run mode is on; do not disable it until the dry-run classifications and protections look correct.
+
+1. In Blizzard combined bags and separate bags, test Open Lootables with ordinary items, a clam, a locked slot, a stacked container, full inventory, combat, and a loot window already open. Confirm one click uses at most one eligible container.
+2. Test Delete Cheapest Item with an empty slot and a full inventory. Review the item, stack count, vendor value, and slot in the confirmation. Change or move the candidate before accepting and confirm deletion aborts. Keep dry run on for the first pass.
+3. With Baganator and Syndicator enabled, test both backpack layouts and a cached view of another character. Current-character operations should work from Syndicator's cache; viewing another character must suppress actionable buttons. With category data unavailable through public APIs, category controls should stay absent.
+4. In Generic / Custom Frame mode, verify the utility frame tracks the selected frame and scale. Confirm status checks and unrelated bag updates do not enumerate inventory; scans happen only after clicking Open Lootables or Delete Cheapest Item.
+5. In Auto Sell dry run, inspect each would-sell item and exclusion reason at a merchant. Then, only on a disposable test character with valuable items protected, test one poor stack at a time, manual selling/exemption/protection marks, buyback capacity, competing sellers, merchant close, and combat cancellation.
+6. Confirm manual marks and category protections remain character-specific across the account/character settings scope switch. Check that no utility frame or runtime inventory events remain when all three features are disabled.
+
+The local tests use mocked item APIs and verify dry-run guards, classification, providers, integration subscriptions, and idle event registration. They do not prove in-game `hasLoot` coverage, protected-action behavior, native click hooks, Baganator layouts, or actual merchant sale confirmation; verify those in Forever before using destructive mode.

@@ -86,7 +86,10 @@ end
 local function NormalizeQuality(value)
     value = tonumber(value)
     if not value or value < 0 then return -1 end
-    return math.max(0, math.min(8, math.floor(value + .5)))
+    value = math.max(0, math.floor(value + .5))
+    -- Artifact, Heirloom and WoW Token quality IDs share one Forever-facing
+    -- filter choice. Normalize old saved values (7/8) to that group as well.
+    return math.min(6, value)
 end
 
 local function NormalizeDuration(value)
@@ -522,7 +525,7 @@ local IsFeedQuestItem
 
 local function Fill(row, data)
     if data.itemID then
-        data.questItem = IsFeedQuestItem(data.itemID, data.itemName, data.permanentQuestItem)
+        data.questItem = IsFeedQuestItem(data.itemID, data.itemName, data.questCategoryItem)
     end
     if data.atlas then
         row.icon:SetAtlas(data.atlas)
@@ -753,29 +756,10 @@ local function ClearRows(predicate)
     Layout()
 end
 
--- Use the same native bag flags and quest requirements as the bag and quest-log UIs.
-local bagQuestItems
-local function BagQuestItems()
-    if bagQuestItems then return bagQuestItems end
-    bagQuestItems = {}
-    local bags = C_Container
-    if bags and bags.GetContainerItemQuestInfo and bags.GetContainerItemID then
-        for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
-            for slot = 1, bags.GetContainerNumSlots(bag) or 0 do
-                local info = bags.GetContainerItemQuestInfo(bag, slot)
-                if info and (Plain(info.isQuestItem) or Plain(info.questID)) then
-                    local id = Plain(bags.GetContainerItemID(bag, slot), 'number')
-                    if id then bagQuestItems[id] = true end
-                end
-            end
-        end
-    end
-    return bagQuestItems
-end
-
-IsFeedQuestItem = function(id, name, permanent)
-    if permanent or BagQuestItems()[id] then return true end
-    return QuestItems:IsLootQuestItem(id, name, false)
+-- Item Class: Quest Item is authoritative; other matches must come from the
+-- shared current-quest index, which filters KQL/Questie associations by quest ID.
+IsFeedQuestItem = function(id, name, questCategoryItem)
+    return QuestItems:IsLootQuestItem(id, name, questCategoryItem)
 end
 
 local function ShowItem(link, count, retried, onEmit, onFailure, getCount)
@@ -799,9 +783,9 @@ local function ShowItem(link, count, retried, onEmit, onFailure, getCount)
         if onFailure then onFailure() end
         return
     end
-    local name, fullLink, quality, itemLevel, minimumLevel, itemType, itemSubType, stackCount, equipLoc, icon, price, classID, subclassID, bindType
+    local name, fullLink, quality, itemLevel, minimumLevel, itemType, itemSubType, stackCount, equipLoc, icon, price, classID
     local ok = pcall(function()
-        name, fullLink, quality, itemLevel, minimumLevel, itemType, itemSubType, stackCount, equipLoc, icon, price, classID, subclassID, bindType = getItemInfo(link)
+        name, fullLink, quality, itemLevel, minimumLevel, itemType, itemSubType, stackCount, equipLoc, icon, price, classID = getItemInfo(link)
     end)
     name = ok and Plain(name, 'string')
     if not name then
@@ -837,8 +821,7 @@ local function ShowItem(link, count, retried, onEmit, onFailure, getCount)
         return
     end
     local r, g, b = QualityColor(quality)
-    local permanent = Plain(classID) == (Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12)
-        or Plain(bindType) == (LE_ITEM_BIND_QUEST or 4)
+    local questCategoryItem = Plain(classID) == (Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12)
     local row, generation = Emit('item:' .. id, count, function(total)
         return {
             icon = icon,
@@ -849,7 +832,7 @@ local function ShowItem(link, count, retried, onEmit, onFailure, getCount)
             link = link,
             itemName = name,
             itemID = id,
-            permanentQuestItem = permanent,
+            questCategoryItem = questCategoryItem,
         }
     end)
     if onEmit then onEmit(row, generation, count) end
@@ -1105,9 +1088,8 @@ local function RefreshVisibleQuestItems()
     -- current indexes in Fill when a slot opens.
     for _, entry in ipairs(activeRows) do
         local data = entry.data
-        if data.itemID and not data.permanentQuestItem then
-            -- Preserve quest attribution through the short feed lifetime if the
-            -- objective advances or the quest turns in after the item is looted.
+        if data.itemID and not data.questCategoryItem then
+            -- Keep the item marked for its feed lifetime after a valid active-quest match.
             local glow = data.questItem or IsFeedQuestItem(data.itemID, data.itemName, false)
             if data.questItem ~= glow then
                 data.questItem = glow
@@ -1130,10 +1112,7 @@ QuestItems:RegisterConsumer('lootFeed', function(_, _, changes)
 end)
 
 local function OnEvent(_, event, ...)
-    if event == 'BAG_UPDATE_DELAYED' then
-        bagQuestItems = nil
-        QueueVisibleQuestRefresh()
-    elseif event == 'CHAT_MSG_LOOT' then
+    if event == 'CHAT_MSG_LOOT' then
         HandleLootChat(Plain((...), 'string'))
     elseif event == 'CHAT_MSG_MONEY' then
         local text = Plain((...), 'string')
@@ -1612,9 +1591,7 @@ function Feed:OnSettingsChanged(setting)
     events:UnregisterAllEvents()
     if self.settings.enabled then
         self.active = true
-        bagQuestItems = nil
         QuestItems:SetConsumerActive('lootFeed', true)
-        events:RegisterEvent('BAG_UPDATE_DELAYED')
         events:RegisterEvent('CHAT_MSG_MONEY')
         pcall(events.RegisterEvent, events, 'CURRENCY_DISPLAY_UPDATE')
         pcall(events.RegisterEvent, events, 'CHAT_MSG_COMBAT_HONOR_GAIN')

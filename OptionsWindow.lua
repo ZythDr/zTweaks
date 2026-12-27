@@ -10,9 +10,30 @@ local SIDEBAR_DISABLED_LABEL_ALPHA = .55
 local SIDEBAR_GLOW_WIDTH, SIDEBAR_GLOW_ALPHA = 32, .85
 local SIDEBAR_GLOW_COLOR = {1, .8, .2}
 local SIDEBAR_SHADES = {{1, .05}, {.15, .13}}
+local NEW_BADGE_ATLAS = 'Mode-Selection-New'
+local NEW_BADGE_SIZE = {32, 21.5}
 local modules, modulesByKey, builders = {}, {}, {}
 local window
 local Relayout
+
+function ns:IsNewBadgeSeen(id)
+    if type(id) ~= 'string' or id == '' then return true end
+    local seen = type(zTweaksDB) == 'table' and zTweaksDB.newBadgesSeen
+    return type(seen) == 'table' and seen[id] == true
+end
+
+-- Give each release badge a unique ID so it is acknowledged once per account.
+function ns:CreateNewBadge(parent, id)
+    if not parent or self:IsNewBadgeSeen(id) then return nil end
+    if type(zTweaksDB) ~= 'table' then zTweaksDB = {} end
+    local badge = parent:CreateTexture(nil, 'OVERLAY')
+    local ok = pcall(badge.SetAtlas, badge, NEW_BADGE_ATLAS)
+    if not ok then badge:Hide(); return nil end
+    badge:SetSize(NEW_BADGE_SIZE[1], NEW_BADGE_SIZE[2])
+    if type(zTweaksDB.newBadgesSeen) ~= 'table' then zTweaksDB.newBadgesSeen = {} end
+    zTweaksDB.newBadgesSeen[id] = true
+    return badge
+end
 
 local function Clamp(value, minimum, maximum)
     return math.max(minimum, math.min(value, maximum))
@@ -120,25 +141,29 @@ function Layout:Arrange(width)
     local y = self.padding
     for _, row in ipairs(self.rows) do
         local region = row.region
-        region:ClearAllPoints()
-        region:SetPoint('TOPLEFT', self.parent, 'TOPLEFT', self.padding, -y)
-        region:SetWidth(available)
-        local height = row.height
-        if type(height) == 'function' then height = height(available) end
-        if height then
-            region:SetHeight(height)
+        if region.IsShown and not region:IsShown() then
+            region:SetHeight(0)
         else
-            height = region:GetStringHeight()
+            region:ClearAllPoints()
+            region:SetPoint('TOPLEFT', self.parent, 'TOPLEFT', self.padding, -y)
+            region:SetWidth(available)
+            local height = row.height
+            if type(height) == 'function' then height = height(available) end
+            if height then
+                region:SetHeight(height)
+            else
+                height = region:GetStringHeight()
+            end
+            y = y + math.max(1, height) + self.gap
         end
-        y = y + math.max(1, height) + self.gap
     end
     local height = math.max(1, y + self.padding - self.gap)
     self.parent:SetHeight(height)
     return height
 end
 
-function ns:RegisterOptionsModule(key, name, description)
-    local entry = {key = key, name = name, description = description}
+function ns:RegisterOptionsModule(key, name, description, newBadgeId)
+    local entry = {key = key, name = name, description = description, newBadgeId = newBadgeId}
     modules[#modules + 1], modulesByKey[key] = entry, entry
 end
 
@@ -515,7 +540,14 @@ local function AddNavigation(entry)
     if GameFontHighlightSmall then fontPath, fontSize, fontFlags = GameFontHighlightSmall:GetFont() end
     label:SetFont(fontPath or STANDARD_TEXT_FONT or 'Fonts\\FRIZQT__.TTF', (fontSize or 12) + 2, fontFlags)
     label:SetPoint('LEFT', row, 'LEFT', 8, 0)
-    label:SetPoint('RIGHT', row, 'RIGHT', -16, 0)
+    local newBadge = entry.newBadgeId and ns:CreateNewBadge(row, entry.newBadgeId)
+    if newBadge then
+        newBadge:SetPoint('RIGHT', row, 'RIGHT', -4, 0)
+        row.newBadge = newBadge
+        label:SetPoint('RIGHT', newBadge, 'LEFT', -2, 0)
+    else
+        label:SetPoint('RIGHT', row, 'RIGHT', -16, 0)
+    end
     label:SetJustifyH('LEFT')
     label:SetWordWrap(false)
     label:SetText(entry.name)

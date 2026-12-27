@@ -34,6 +34,11 @@ function methods:HookScript(k,v)
 end
 function methods:GetScript(k) return self.scripts[k] end
 function methods:RegisterEvent(e) self.events[e]=true end
+function methods:RegisterUnitEvent(e,...)
+    self.events[e]=true
+    self.unitEventUnits=self.unitEventUnits or {}
+    self.unitEventUnits[e]={...}
+end
 function methods:UnregisterEvent(e) self.events[e]=nil end
 function methods:UnregisterAllEvents() self.events={} end
 function methods:Show() local changed=not self.shown;self.shown=true;if changed and self.scripts.OnShow then self.scripts.OnShow(self) end end
@@ -236,6 +241,34 @@ function methods:SetTexelSnappingBias(v) self.texelSnappingBias=v end
 function methods:SetTexCoord(...) self.texCoord={...} end
 function methods:SetTextColor(...) self.textColor={...} end
 function methods:EnableMouse(v) self.mouseEnabled=v end
+function methods:SetMouseMotionEnabled(v)
+    self.mouseMotionEnabled=v
+    self.mouseConfigOrder=self.mouseConfigOrder or {}
+    self.mouseConfigOrder[#self.mouseConfigOrder+1]='motion:'..tostring(v)
+    if self.zTweaksFadeSensor then
+        assert(self.scripts.OnEnter and self.scripts.OnLeave,'motion must be configured after sensor handlers')
+    end
+end
+function methods:SetMouseClickEnabled(v)
+    self.mouseClickEnabled=v
+    self.mouseConfigOrder=self.mouseConfigOrder or {}
+    self.mouseConfigOrder[#self.mouseConfigOrder+1]='click:'..tostring(v)
+    if self.zTweaksFadeSensor then
+        assert(self.scripts.OnEnter and self.scripts.OnLeave,'click input must be configured after sensor handlers')
+    end
+end
+function methods:SetPropagateMouseMotion(v)
+    self.propagateMouseMotion=v
+    self.mouseConfigOrder=self.mouseConfigOrder or {}
+    self.mouseConfigOrder[#self.mouseConfigOrder+1]='motion-propagation:'..tostring(v)
+end
+function methods:SetPropagateMouseClicks(v)
+    self.propagateMouseClicks=v
+    self.mouseConfigOrder=self.mouseConfigOrder or {}
+    self.mouseConfigOrder[#self.mouseConfigOrder+1]='click-propagation:'..tostring(v)
+end
+function methods:IsMouseMotionEnabled() return self.mouseMotionEnabled==true end
+function methods:IsMouseClickEnabled() return self.mouseClickEnabled==true end
 function methods:EnableKeyboard(v) self.keyboardEnabled=v end
 function methods:HighlightText() end
 function methods:SetFocus()
@@ -714,6 +747,11 @@ function editModeLib:AddFrameSettingsButtons(f,buttons)
     self.frameButtons=self.frameButtons or {}
     self.frameButtons[f]=buttons
 end
+function editModeLib:AddSystemSettings(systemID,settings,systemIndex)
+    self.systemSettings=self.systemSettings or {}
+    self.systemSettings[tostring(systemID)..':'..tostring(systemIndex or '')]=settings
+    return true
+end
 editModeLib.SettingType={Checkbox='checkbox',Slider='slider',Dropdown='dropdown'}
 function editModeLib:RegisterCallback(name,callback)
     local previous=self.callbacks[name]
@@ -730,8 +768,8 @@ function IsInRaid() return false end
 function GetNormalizedRealmName() return 'TestRealm' end
 function UnitFullName() return 'Tester', 'TestRealm' end
 if not UnitClass then function UnitClass() return 'Mage', 'MAGE' end end
-load('Modules/AuctionatorAutoscan.lua');loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
-load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('OptionsWindow.lua');load('OptionsControls.lua');load('Modules/VendorListOptions.lua');load('Options.lua')
+load('Modules/AuctionatorAutoscan.lua');loadOptional('Modules/MiscTweaks.lua');loadOptional('Modules/BagTweaks.lua');loadOptional('Modules/WaylaidMaterials.lua');loadOptional('Modules/WaylaidCosts.lua')
+load('Modules/WorldMapPings.lua');load('Modules/WorldMapPingsOptions.lua');load('OptionsWindow.lua');load('OptionsControls.lua');load('Modules/VendorListOptions.lua');loadOptional('Modules/BagTweaksOptions.lua');load('Options.lua')
 local function event(e,...)
     for _,f in ipairs(frames) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f,e,...) end end
 end
@@ -743,6 +781,69 @@ local function test(name,fn)
     if requestedTest and requestedTest~=name then return end
     fn();n=n+1;print('PASS '..name)
 end
+test('combo points stay dim until the existing acquisition reveal point',function()
+    local testNS={RegisterModule=function(self,key,module) self.module=module end}
+    assert(loadfile(root..'/Modules/ComboPlates.lua'))('zTweaks',testNS)
+    local combo=assert(testNS.module)
+    local oldSettings,oldArt,oldContainer,oldPoints,oldCurrentPoints=
+        combo.settings,combo.art,combo.container,combo.points,combo.currentPoints
+    combo.settings={animate=true}
+    combo.art={icon='test-filled',slash='test-flipbook',slashSize=43,slashRows=3,
+        slashColumns=8,slashFrames=24,slashDuration=1,revealStartFrame=12}
+    combo.container=frame(nil,UIParent)
+    combo.points={}
+    combo.currentPoints=1
+
+    combo:PlayAcquisition(1,1,'individual')
+    local point=assert(combo.points[1])
+    near(point.icon:GetAlpha(),.5,'the filled point is visible at half opacity from animation start')
+    assert(point.icon:IsShown())
+    near(point.revealAnimation.fromAlpha,.5,'the reveal begins at the same half-opacity level')
+    eq(point.revealAnimation.toAlpha,1,'the filled point still reaches full opacity')
+    near(point.revealAnimation.startDelay,11/24,'the reveal stays at its existing flipbook frame')
+    point.animation:Finish()
+    eq(point.icon:GetAlpha(),1,'the filled point is fully visible when the flipbook finishes')
+    eq(point.icon:IsShown(),true)
+
+    combo.settings,combo.art,combo.container,combo.points,combo.currentPoints=
+        oldSettings,oldArt,oldContainer,oldPoints,oldCurrentPoints
+end)
+test('combo target changes avoid secret GUID comparisons',function()
+    local testNS={RegisterModule=function(self,key,module) self.module=module end}
+    assert(loadfile(root..'/Modules/ComboPlates.lua'))('zTweaks',testNS)
+    local combo=assert(testNS.module)
+    local plate=frame(nil,UIParent)
+    local unitFrame=frame(nil,plate)
+    plate.UnitFrame=unitFrame
+    unitFrame.healthBar=frame(nil,unitFrame)
+    local points=2
+    local oldUnitExists,oldUnitCanAttack,oldGetComboPoints,oldUnitGUID,oldNamePlates=
+        UnitExists,UnitCanAttack,GetComboPoints,UnitGUID,C_NamePlate
+    local oldNamePlateDriver=NamePlateDriverFrame
+    UnitExists=function(unit) return unit=='target' end
+    UnitCanAttack=function() return true end
+    GetComboPoints=function() return points end
+    UnitGUID=function() error('Combo Plates must not read or compare target GUIDs') end
+    C_NamePlate={GetNamePlateForUnit=function() return plate end}
+    NamePlateDriverFrame=nil
+
+    combo.class='ROGUE';combo.supported=true;combo.runtimeActive=false
+    combo.settings={enabled=true,testMode=false}
+    combo.currentPlate=plate;combo.currentPoints=2
+    combo.CreateDisplay=function(self) self.container=self.container or frame(nil,UIParent) end
+    combo.ApplyLayout=function() return {style='individual'} end
+    combo.RenderPoints=function() end
+    combo.StopAnimations=function(self) self.stopCount=(self.stopCount or 0)+1 end
+    combo:Start()
+    points=4
+    combo.eventFrame.scripts.OnEvent(combo.eventFrame,'PLAYER_TARGET_CHANGED')
+    eq(combo.stopCount,1,'target change resets animations even if Forever recycles the same plate frame')
+    eq(combo.currentPoints,4)
+    combo:Stop()
+    UnitExists,UnitCanAttack,GetComboPoints,UnitGUID,C_NamePlate=
+        oldUnitExists,oldUnitCanAttack,oldGetComboPoints,oldUnitGUID,oldNamePlates
+    NamePlateDriverFrame=oldNamePlateDriver
+end)
 test('Camelot TOC loads each file once in dependency order',function()
     local toc=assert(io.open(root..'/zTweaks_Camelot.toc','r'))
     local order,last,index={},nil,0
@@ -763,6 +864,9 @@ test('Camelot TOC loads each file once in dependency order',function()
         assert(order[first] and order[second] and order[first]<order[second],first..' must load before '..second)
     end
     before('Modules/AddonCompartment.lua','Modules/AddonCompartmentOptions.lua')
+    before('Modules/BagTweaks.lua','Modules/BagTweaksOptions.lua')
+    before('Modules/BagTweaks.lua','OptionsControls.lua')
+    before('Modules/BagTweaksOptions.lua','Options.lua')
     before('Modules/QuestItems.lua','Modules/VendorList.lua')
     before('Modules/AddonCompartmentOptions.lua','Options.lua')
     before('Modules/WaylaidMaterials.lua','Modules/WaylaidCosts.lua')
@@ -2922,20 +3026,27 @@ test('legacyFpsWidthAndFadeOpacitySettingsAreMigrated',function()
     local edit=assert(ns.modules.editModeTweaks)
     local settings=edit.settings
     settings.fpsHandleWidth=FramerateFrame:GetWidth()+74
+    settings.fadeFrames={}
     settings.fadeOpacity=.62
+    settings.fadeActionBars=true
+    settings.fadeMicroMenu=true
+    settings.fadeBagBar=true
     settings.fadeActionBarsOpacity=.30
     settings.fadeMicroMenuOpacity=.30
     settings.fadeBagBarOpacity=.30
     edit:MigrateLegacySettings()
     eq(settings.fpsHandleWidth,74,'the old extra-padding width should migrate to the requested total width')
-    eq(settings.fadeActionBarsOpacity,.62)
-    eq(settings.fadeMicroMenuOpacity,.62)
-    eq(settings.fadeBagBarOpacity,.62)
     eq(settings.fadeOpacity,nil,'the obsolete shared opacity should be removed')
+    eq(settings.fadeActionBars,nil,'legacy group toggles should be removed after per-frame migration')
+    eq(settings.fadeMicroMenu,nil)
+    eq(settings.fadeBagBar,nil)
+    eq(settings.fadeFrames['frame:MainActionBar'].enabled,true)
+    eq(settings.fadeFrames['frame:MainActionBar'].opacity,.62)
+    eq(settings.fadeFrames['frame:MicroMenu'].opacity,.62)
+    eq(settings.fadeFrames['frame:BagsBar'].opacity,.62)
     settings.fpsHandleWidth=74
-    settings.fadeActionBarsOpacity=.30
-    settings.fadeMicroMenuOpacity=.30
-    settings.fadeBagBarOpacity=.30
+    settings.fadeFrames={}
+    edit:RefreshFadeGroups()
 end)
 test('fpsHandleSnapsItsPaddedEdgesToNearbyBlizzardFrames',function()
     local edit=assert(ns.modules.editModeTweaks)
@@ -3078,153 +3189,278 @@ test('fpsCounterFallsBackWithoutEditModeCallbacksWhenRegistrationErrors',functio
     FramerateFrame=oldFrame;_G.FramerateFrame=oldFrame
     for name,root in pairs(oldRoots) do _G[name]=root end
 end)
-test('fadeGroupsDefaultOffAndRestoreOriginalAlpha',function()
+test('fadeSensorPassesMouseAndClickInputWithoutTouchingNativeButtons',function()
     local edit=assert(ns.modules.editModeTweaks)
-    eq(ns:GetSettings('editModeTweaks').fadeActionBars,false)
-    eq(ns:GetSettings('editModeTweaks').fadeMicroMenu,false)
-    eq(ns:GetSettings('editModeTweaks').fadeBagBar,false)
-    eq(MainActionBar:GetAlpha(),.85);eq(MicroMenu:GetAlpha(),.9);eq(BagsBar:GetAlpha(),.75)
-    local actionTarget=edit.fadeTargets['action:MainActionBar']
-    assert(not actionTarget.hooked[actionButtonOne] and not actionButtonOne:GetScript('OnEnter'),
-        'disabled action bars should not receive mouseover hooks')
-    ns:SetSetting('editModeTweaks','fadeActionBarsOpacity',.6)
-    ns:SetSetting('editModeTweaks','fadeMicroMenuOpacity',.45)
-    ns:SetSetting('editModeTweaks','fadeBagBarOpacity',.2)
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    assert(actionTarget.hooked[actionButtonOne] and actionButtonOne:GetScript('OnEnter'),
-        'enabling action bar fading should install its mouseover hooks')
-    eq(MainActionBar:GetAlpha(),.6);eq(MultiBarBottomLeft:GetAlpha(),.6)
-    ns:SetSetting('editModeTweaks','fadeMicroMenu',true)
-    ns:SetSetting('editModeTweaks','fadeBagBar',true)
-    eq(MainActionBar:GetAlpha(),.6);eq(MicroMenu:GetAlpha(),.45);eq(BagsBar:GetAlpha(),.2)
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-    eq(MainActionBar:GetAlpha(),.85);eq(MultiBarBottomLeft:GetAlpha(),.65)
-    local writesAfterDisable=MainActionBar.alphaWrites or 0
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    actionButtonOne.mouseOver=false;actionButtonOne.scripts.OnLeave(actionButtonOne)
-    flush()
+    local key=edit:GetFadeFrameKey(MainActionBar)
+    local settings=edit.settings
+    settings.fadeFrames[key]=nil
+    edit:RefreshFadeGroups()
     eq(MainActionBar:GetAlpha(),.85)
-    eq(MainActionBar.alphaWrites or 0,writesAfterDisable,
-        'stale hooks should not touch a disabled action bar during pointer movement')
-    ns:SetSetting('editModeTweaks','fadeMicroMenu',false)
-    ns:SetSetting('editModeTweaks','fadeBagBar',false)
-    eq(MicroMenu:GetAlpha(),.9);eq(BagsBar:GetAlpha(),.75)
-    ns:SetSetting('editModeTweaks','fadeActionBarsOpacity',.30)
-    ns:SetSetting('editModeTweaks','fadeMicroMenuOpacity',.30)
-    ns:SetSetting('editModeTweaks','fadeBagBarOpacity',.30)
-end)
-test('fadeTracksPointerAcrossDescendantButtonsWithoutFlicker',function()
-    local edit=assert(ns.modules.editModeTweaks)
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    eq(MainActionBar:GetAlpha(),.85,'hover restores the root alpha')
-    actionButtonOne.mouseOver=false;actionButtonOne.scripts.OnLeave(actionButtonOne)
-    actionButtonTwo.mouseOver=true;actionButtonTwo.scripts.OnEnter(actionButtonTwo)
-    flush()
-    eq(MainActionBar:GetAlpha(),.85,'sibling transitions must remain hovered after deferred leave')
-    combatLocked=true
-    actionButtonTwo.mouseOver=false;actionButtonTwo.scripts.OnLeave(actionButtonTwo)
-    flush()
-    local target=edit.fadeTargets['action:MainActionBar']
-    eq(target.enabled,true,'the action-bar fade setting remains enabled')
-    eq(next(target.hovered),nil,'all completed leave events should clear hover state')
-    eq(MainActionBar:GetAlpha(),.30,'combat pointer leave should still fade safely')
-    combatLocked=false
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-end)
-test('fadeRapidSiblingTransitionDoesNotFlashBetweenAlphaStates',function()
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    actionButtonOne.mouseOver=false;actionButtonOne.scripts.OnLeave(actionButtonOne)
-    local writes=MainActionBar.alphaWrites or 0
-    actionButtonTwo.mouseOver=true;actionButtonTwo.scripts.OnEnter(actionButtonTwo)
-    eq(MainActionBar.alphaWrites or 0,writes,
-        'register the new hover before reconciling the old sibling to avoid a transient fade')
-    actionButtonTwo.mouseOver=false;actionButtonTwo.scripts.OnLeave(actionButtonTwo);flush()
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-end)
-test('fadeReconcilesPreviousBarWhenQuickHoverSwitchSkipsLeave',function()
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    eq(MainActionBar:GetAlpha(),.85)
+    eq(edit.fadeTargets[key],nil,'disabled roots are omitted from active fade tracking')
 
-    -- A fast focus transition can leave the old bar's hover record stale.
-    actionButtonOne.mouseOver=false
-    extraActionButton.mouseOver=true;extraActionButton.scripts.OnEnter(extraActionButton)
-    eq(MainActionBar:GetAlpha(),.30,'entering another bar must reconcile stale hover state')
-    eq(MultiBarBottomLeft:GetAlpha(),.65,'the bar under the pointer should retain its normal alpha')
+    edit:SetFadeFrameOption(key,'opacity',.6)
+    edit:SetFadeFrameOption(key,'enabled',true)
+    local target=assert(edit.fadeTargets[key])
+    local sensor=assert(target.sensor,'enabled roots get one reusable sensor')
+    eq(target.sensorReady,true)
+    eq(sensor.mouseMotionEnabled,true)
+    eq(sensor.mouseClickEnabled,false)
+    eq(sensor.propagateMouseMotion,true)
+    eq(sensor.propagateMouseClicks,true)
+    eq(sensor.mouseConfigOrder[1],'motion:true')
+    eq(sensor.mouseConfigOrder[2],'click:false')
+    eq(sensor.mouseConfigOrder[3],'motion-propagation:true')
+    eq(sensor.mouseConfigOrder[4],'click-propagation:true')
+    assert(not actionButtonOne:GetScript('OnEnter') and not actionButtonOne:GetScript('OnLeave'),
+        'the normal sensor path must not hook native button hover scripts')
+    eq(actionButtonOne.mouseMotionEnabled,nil,'the sensor never changes native mouse-motion state')
+    eq(actionButtonOne.mouseClickEnabled,nil,'the sensor never changes native click state')
+    eq(MainActionBar:GetAlpha(),.6,'the root fades while the pointer is away')
 
-    extraActionButton.mouseOver=false;extraActionButton.scripts.OnLeave(extraActionButton);flush()
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-end)
-test('fadeClearsHoveredFramesWhenTheyHide',function()
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    eq(MainActionBar:GetAlpha(),.85)
-    actionButtonOne.mouseOver=false;actionButtonOne:Hide()
-    eq(MainActionBar:GetAlpha(),.30,'hiding a hovered frame must clear its stale hover record')
-    actionButtonOne:Show()
-    eq(MainActionBar:GetAlpha(),.30,'showing the frame again should remain faded while the pointer is away')
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-end)
-test('fadeActionBarsFadeIndependently',function()
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    extraActionButton.mouseOver=true;extraActionButton.scripts.OnEnter(extraActionButton)
-    eq(MultiBarBottomLeft:GetAlpha(),.65)
-    eq(MainActionBar:GetAlpha(),.30,'hovering another bar should not restore this bar')
-    extraActionButton.mouseOver=false;extraActionButton.scripts.OnLeave(extraActionButton);flush()
-    eq(MultiBarBottomLeft:GetAlpha(),.30)
-    ns:SetSetting('editModeTweaks','fadeActionBars',false)
-end)
-test('fadeSkipsMissingRootsAndPreservesClickScripts',function()
-    local edit=assert(ns.modules.editModeTweaks)
-    ns:SetSetting('editModeTweaks','fadeActionBars',true)
-    actionButtonOne.mouseOver=true;actionButtonOne.scripts.OnEnter(actionButtonOne)
-    actionButtonOne.mouseOver=false;actionButtonOne.scripts.OnLeave(actionButtonOne)
-    local oldRoots={}
-    for _,name in ipairs({'MainActionBar','MultiBarBottomLeft','MicroMenu','MicroMenuContainer','BagsBar'}) do
-        oldRoots[name]=_G[name];_G[name]=nil
+    local oldGetMouseFoci=GetMouseFoci
+    GetMouseFoci=function() return {actionButtonOne} end
+    sensor.mouseOver=false;sensor.scripts.OnEnter(sensor)
+    eq(MainActionBar:GetAlpha(),.85,'current propagated mouse foci keep native descendants hovered')
+    GetMouseFoci=function() return {} end
+    sensor.scripts.OnLeave(sensor)
+    eq(MainActionBar:GetAlpha(),.6,'focus is derived from the current mouse stack without stale records')
+    GetMouseFoci=function()
+        return {{GetParent=function() error('forbidden Blizzard cursor object') end}}
     end
-    local ok=pcall(edit.RefreshFadeGroups,edit)
-    for name,root in pairs(oldRoots) do _G[name]=root end
-    assert(ok,'absent Blizzard roots should not stop the module refresh')
-    flush()
-    eq(MainActionBar:GetAlpha(),.85,'a queued leave must not re-fade a root after its target is removed')
-    eq(actionButtonOne:GetScript('OnClick'),originalActionClick,'hover hooks must not replace click handlers')
-    originalActionClick();eq(clickCount,1,'existing click handlers remain functional')
+    assert(not edit:IsFadeTargetMouseOver(target),
+        'forbidden focus objects are safely ignored during parent-chain checks')
+    GetMouseFoci=oldGetMouseFoci
+
+    sensor.mouseOver=true;sensor.scripts.OnEnter(sensor)
+    eq(MainActionBar:GetAlpha(),.85,'sensor hover restores the original root alpha')
+    sensor.mouseOver=false;sensor.scripts.OnLeave(sensor)
+    eq(MainActionBar:GetAlpha(),.6,'leaving the sensor fades the root again')
+
+    local writes=MainActionBar.alphaWrites or 0
+    originalActionClick()
+    eq(clickCount,1,'native action click callbacks remain callable')
+    eq(MainActionBar.alphaWrites or 0,writes,'clicking does not cause fade state changes')
+    edit:SetFadeFrameOption(key,'enabled',false)
+    eq(MainActionBar:GetAlpha(),.85,'disabling restores the original alpha')
+    eq(edit.fadeTargets[key],nil,'disabled roots leave active fade tracking')
+    eq(sensor:IsShown(),false,'the pooled sensor hides when its fade option is disabled')
+    local rootWidth,rootHeight=MainActionBar:GetSize()
+    MainActionBar.GetLeft=function() return 100 end
+    MainActionBar.GetRight=function() return 200 end
+    MainActionBar.GetBottom=function() return 100 end
+    MainActionBar.GetTop=function() return 150 end
+    actionButtonOne.GetLeft=function() return 90 end
+    actionButtonOne.GetRight=function() return 210 end
+    actionButtonOne.GetBottom=function() return 90 end
+    actionButtonOne.GetTop=function() return 160 end
+    actionButtonOne:SetMouseMotionEnabled(true)
+    edit:SetFadeFrameOption(key,'enabled',true)
+    eq(edit.fadeTargets[key].sensor,sensor,'re-enabling reuses the same sensor')
+    eq(sensor:IsShown(),true)
+    eq(sensor.allPoints,MainActionBar,'the sensor stays within the actual Edit Mode mover bounds')
+    eq(sensor:GetNumPoints(),0,'child bounds do not expand the sensor or mover rectangle')
+    eq(MainActionBar:GetWidth(),rootWidth,'sensor setup does not resize the root width')
+    eq(MainActionBar:GetHeight(),rootHeight,'sensor setup does not resize the root height')
+    assert(actionButtonOne:GetScript('OnEnter') and actionButtonOne:GetScript('OnLeave'),
+        'only an already-interactive child outside the root gets supplementary hover hooks')
+    eq(actionButtonOne.mouseMotionEnabled,true,'overflow support leaves native input settings alone')
+    MainActionBar.GetLeft=nil;MainActionBar.GetRight=nil;MainActionBar.GetBottom=nil;MainActionBar.GetTop=nil
+    actionButtonOne.GetLeft=nil;actionButtonOne.GetRight=nil;actionButtonOne.GetBottom=nil;actionButtonOne.GetTop=nil
+    actionButtonOne.mouseMotionEnabled=nil
+    combatLocked=true
+    edit:SetFadeFrameOption(key,'enabled',false)
+    eq(sensor:IsShown(),true,'a sensor stays in its safe passthrough state until combat ends')
+    eq(MainActionBar:GetAlpha(),.85)
+    combatLocked=false;event('PLAYER_REGEN_ENABLED')
+    eq(sensor:IsShown(),false,'the deferred disable hides the sensor as combat ends')
+    eq(edit.fadeTargets[key],nil)
+    edit:SetFadeFrameOption(key,'opacity',.30)
+end)
+test('fade overflow checks ignore secret frame geometry',function()
+    local edit=assert(ns.modules.editModeTweaks)
+    local root=frame(nil,UIParent)
+    root.GetLeft=function() return 0 end;root.GetRight=function() return 100 end
+    root.GetBottom=function() return 0 end;root.GetTop=function() return 100 end
+    local child=frame(nil,root)
+    child:SetMouseMotionEnabled(true)
+    child.GetLeft=function() error('secret frame coordinate') end
+    local target={root=root,nativeHooks={}}
+    local ok=pcall(function() edit:AttachFadeFallbackHooks(target,true) end)
+    assert(ok,'secret geometry must not escape the protected overflow check')
+    eq(target.nativeHooks[child],nil,'unreadable geometry is not treated as an overflow control')
+    local secretChild=frame(nil,root)
+    secretChild:SetMouseMotionEnabled(true)
+    secretChild.GetLeft=function() return 'secret-number' end
+    local oldIsSecret=issecretvalue
+    issecretvalue=function(value) return value=='secret-number' end
+    ok=pcall(function() edit:AttachFadeFallbackHooks(target,true) end)
+    issecretvalue=oldIsSecret
+    assert(ok,'secret coordinates must be detected before they reach a comparison')
+    eq(target.nativeHooks[secretChild],nil)
+end)
+test('fadeSensorsTrackRootsIndependentlyAndRestoreOnCombatEvents',function()
+    local edit=assert(ns.modules.editModeTweaks)
+    local mainKey=edit:GetFadeFrameKey(MainActionBar)
+    local secondaryKey=edit:GetFadeFrameKey(MultiBarBottomLeft)
+    edit:SetFadeFrameOption(mainKey,'enabled',false)
+    edit:SetFadeFrameOption(secondaryKey,'enabled',false)
+    edit:SetFadeFrameOption(mainKey,'opacity',.4)
+    edit:SetFadeFrameOption(secondaryKey,'opacity',.2)
+    edit:SetFadeFrameOption(mainKey,'enabled',true)
+    edit:SetFadeFrameOption(secondaryKey,'enabled',true)
+    local mainSensor=edit.fadeTargets[mainKey].sensor
+    local secondarySensor=edit.fadeTargets[secondaryKey].sensor
+    eq(mainSensor.allPoints,MainActionBar)
+    eq(secondarySensor.allPoints,MultiBarBottomLeft,'each bar gets an independent sensor matching its own mover')
+    mainSensor.mouseOver=true;mainSensor.scripts.OnEnter(mainSensor)
+    eq(MainActionBar:GetAlpha(),.85)
+    eq(MultiBarBottomLeft:GetAlpha(),.2,'hover in one root does not restore another root')
+    secondarySensor.mouseOver=true;secondarySensor.scripts.OnEnter(secondarySensor)
+    eq(MultiBarBottomLeft:GetAlpha(),.65)
+    mainSensor.mouseOver=false;mainSensor.scripts.OnLeave(mainSensor)
+    eq(MainActionBar:GetAlpha(),.4)
+    eq(MultiBarBottomLeft:GetAlpha(),.65)
+
+    combatLocked=true;event('PLAYER_REGEN_DISABLED')
+    eq(MainActionBar:GetAlpha(),1,'show fully in combat applies without a hover event')
+    eq(MultiBarBottomLeft:GetAlpha(),1)
+    combatLocked=false;event('PLAYER_REGEN_ENABLED')
+    eq(MainActionBar:GetAlpha(),.4,'leaving combat restores the faded state immediately')
+    eq(MultiBarBottomLeft:GetAlpha(),.65,'the hovered root stays at its original opacity')
+
+    edit:SetFadeFrameOption(mainKey,'enabled',false)
+    edit:SetFadeFrameOption(secondaryKey,'enabled',false)
+    eq(MainActionBar:GetAlpha(),.85)
+    eq(MultiBarBottomLeft:GetAlpha(),.65)
+    edit:SetFadeFrameOption(mainKey,'opacity',.30)
+    edit:SetFadeFrameOption(secondaryKey,'opacity',.30)
+    secondarySensor.mouseOver=false
+end)
+test('fadeRestoresOnlyRootsItPreviouslyControlled',function()
+    local edit=assert(ns.modules.editModeTweaks)
+    local key=edit:GetFadeFrameKey(MicroMenu)
+    local beforeWrites=MicroMenu.alphaWrites or 0
+    local beforeAlpha=MicroMenu:GetAlpha()
+    MicroMenu.mouseOver=true
+    edit:SetFadeFrameOption(key,'enabled',true)
+    local target=edit.fadeTargets[key]
+    assert(target and not target.controlled,'a hovered root already at native alpha is not claimed')
+    edit:SetFadeFrameOption(key,'enabled',false)
+    eq(MicroMenu:GetAlpha(),beforeAlpha)
+    eq(MicroMenu.alphaWrites or 0,beforeWrites,'disable does not touch alpha the module never changed')
+    MicroMenu.mouseOver=false
+
+    local actionKey=edit:GetFadeFrameKey(MainActionBar)
+    edit:SetFadeFrameOption(actionKey,'enabled',true)
+    eq(MainActionBar:GetAlpha(),.30)
+    edit:SetFadeFrameOption(actionKey,'enabled',false)
+    eq(MainActionBar:GetAlpha(),.85,'a root faded by zTweaks restores its captured alpha')
+    edit:SetFadeFrameOption(actionKey,'opacity',.30)
+end)
+test('fadeSensorSetupWaitsForCombatToEnd',function()
+    local edit=assert(ns.modules.editModeTweaks)
+    local root=BagsBar
+    local key=edit:GetFadeFrameKey(root)
+    edit:SetFadeFrameOption(key,'enabled',false)
+    edit:SetFadeFrameOption(key,'showInCombat',false)
+    local oldTarget=edit.fadeTargetCache[key]
+    if oldTarget and oldTarget.sensor then oldTarget.sensor:Hide() end
+    edit.fadeTargetCache[key]=nil
+    edit.fadeTargets[key]=nil
+    combatLocked=true
+    edit:SetFadeFrameOption(key,'enabled',true)
+    local target=assert(edit.fadeTargets[key])
+    eq(target.sensor,nil,'protected mouse propagation setup is deferred during combat')
+    eq(root:GetAlpha(),.75,'a root stays usable at native alpha until its sensor is ready')
+    assert(edit.fadeSensorSetupPending)
+    combatLocked=false;event('PLAYER_REGEN_ENABLED')
+    assert(target.sensor and target.sensorReady,'the deferred refresh creates the sensor out of combat')
+    eq(target.sensor:IsShown(),true)
+    eq(root:GetAlpha(),.30)
+    edit:SetFadeFrameOption(key,'enabled',false)
+    edit:SetFadeFrameOption(key,'showInCombat',true)
+    edit:SetFadeFrameOption(key,'opacity',.30)
+end)
+test('fadeFallbackHooksOnlyAlreadyInteractiveNativeFrames',function()
+    local edit=assert(ns.modules.editModeTweaks)
+    local root=MicroMenu
+    local key=edit:GetFadeFrameKey(root)
+    local fallbackButton=frame('FadeFallbackButton',root)
+    local fallbackClicks=0
+    local originalFallbackClick=function() fallbackClicks=fallbackClicks+1 end
+    fallbackButton:SetScript('OnClick',originalFallbackClick)
+    fallbackButton:SetMouseMotionEnabled(true)
+    edit:SetFadeFrameOption(key,'enabled',false)
+    local oldPropagateMotion=methods.SetPropagateMouseMotion
+    methods.SetPropagateMouseMotion=nil
+    local oldTarget=edit.fadeTargetCache[key]
+    if oldTarget and oldTarget.sensor then oldTarget.sensor:Hide() end
+    edit.fadeTargetCache[key]=nil
+    edit.fadeTargets[key]=nil
+    edit:SetFadeFrameOption(key,'enabled',true)
+    local target=assert(edit.fadeTargets[key])
+    assert(not target.sensorReady and target.nativeHooksReady,'unsupported sensors use the native-button fallback')
+    assert(fallbackButton:GetScript('OnEnter') and fallbackButton:GetScript('OnLeave'))
+    assert(not root:GetScript('OnEnter') and not root:GetScript('OnLeave'),
+        'mouse-transparent descendants receive no hooks')
+    eq(fallbackButton.mouseMotionEnabled,true,'fallback hooks never change native mouse state')
+    eq(fallbackButton.mouseClickEnabled,nil,'fallback hooks never change native click state')
+    eq(root:GetAlpha(),.30)
+    fallbackButton.mouseOver=true;fallbackButton.scripts.OnEnter(fallbackButton)
+    eq(root:GetAlpha(),.9)
+    fallbackButton.mouseOver=false;edit:UpdateFadeTarget(target)
+    eq(root:GetAlpha(),.30,'fallback hover state is derived from the current cursor position')
+    fallbackButton.mouseOver=true;edit:UpdateFadeTarget(target)
+    eq(root:GetAlpha(),.9)
+    fallbackButton.mouseOver=false;fallbackButton.scripts.OnLeave(fallbackButton)
+    eq(root:GetAlpha(),.30)
+    assert(target.nativeHovered==nil,'fallback tracking does not retain stale hover records')
+    eq(fallbackButton:GetScript('OnClick'),originalFallbackClick,'fallback preserves native click handlers')
+    fallbackButton.scripts.OnClick(fallbackButton)
+    eq(fallbackClicks,1)
+    edit:SetFadeFrameOption(key,'enabled',false)
+    eq(root:GetAlpha(),.9)
+    edit:SetFadeFrameOption(key,'opacity',.30)
+    methods.SetPropagateMouseMotion=oldPropagateMotion
+    actionButtonOne.mouseMotionEnabled=nil
 end)
 test('editModeTweaksHasItsOwnSettingsSubcategory',function()
     ns:OpenOptions('editModeTweaks')
     eq(zTweaksOptionsWindow.activeKey,'editModeTweaks')
-    assert(zTweaksEditModeFPSToggle and zTweaksFadeActionBarsToggle and
-        zTweaksFadeMicroMenuToggle and zTweaksFadeBagBarToggle and zTweaksActionBarsOpacitySlider and
-        zTweaksMicroMenuOpacitySlider and zTweaksBagBarOpacitySlider,
-        'all Edit Mode Tweaks controls should exist')
-    for _,slider in ipairs({zTweaksActionBarsOpacitySlider,zTweaksMicroMenuOpacitySlider,zTweaksBagBarOpacitySlider}) do
-        local minimum,maximum=slider:GetMinMaxValues()
-        eq(minimum,.10);eq(maximum,1.00);eq(slider:GetValueStep(),.05)
-        eq(slider:GetValue(),.30)
-    end
+    assert(zTweaksEditModeFPSToggle,'the FPS counter remains available in the module options page')
+    assert(not zTweaksFadeActionBarsToggle and not zTweaksFadeMicroMenuToggle and not zTweaksFadeBagBarToggle,
+        'fade options belong to their individual Edit Mode frames')
 end)
 test('editModeTweaksControlsUpdateTheirSettings',function()
     ns:OpenOptions('editModeTweaks')
-    local settings=ns:GetSettings('editModeTweaks')
+    local edit=assert(ns.modules.editModeTweaks)
+    local settings=edit.settings
     zTweaksEditModeFPSToggle:SetChecked(false);zTweaksEditModeFPSToggle.scripts.OnClick(zTweaksEditModeFPSToggle)
     eq(settings.fpsInEditMode,false)
-    zTweaksFadeActionBarsToggle:SetChecked(true);zTweaksFadeActionBarsToggle.scripts.OnClick(zTweaksFadeActionBarsToggle)
-    zTweaksFadeMicroMenuToggle:SetChecked(true);zTweaksFadeMicroMenuToggle.scripts.OnClick(zTweaksFadeMicroMenuToggle)
-    zTweaksFadeBagBarToggle:SetChecked(true);zTweaksFadeBagBarToggle.scripts.OnClick(zTweaksFadeBagBarToggle)
-    eq(settings.fadeActionBars,true);eq(settings.fadeMicroMenu,true);eq(settings.fadeBagBar,true)
-    zTweaksActionBarsOpacitySlider:SetValue(.55)
-    zTweaksMicroMenuOpacitySlider:SetValue(.45)
-    zTweaksBagBarOpacitySlider:SetValue(.25)
-    eq(settings.fadeActionBarsOpacity,.55)
-    eq(settings.fadeMicroMenuOpacity,.45)
-    eq(settings.fadeBagBarOpacity,.25)
-    eq(MainActionBar:GetAlpha(),.55,'action bar opacity should update its own fade targets')
-    eq(MicroMenu:GetAlpha(),.45,'micro menu opacity should update independently')
-    eq(BagsBar:GetAlpha(),.25,'bag bar opacity should update independently')
-    eq(zTweaksActionBarsOpacitySliderValue:GetText(),'55')
+
+    local oldManager=EditModeManagerFrame
+    local fadeRoot=frame('FadeSettingsActionBar',UIParent)
+    fadeRoot.system=9901;fadeRoot.systemIndex=2
+    EditModeManagerFrame={registeredSystemFrames={fadeRoot}}
+    edit:RegisterFadeSystemSettingsForFrame(fadeRoot)
+    local fadeSettings=editModeLib.systemSettings['9901:2']
+    local found={}
+    for _,entry in ipairs(fadeSettings or {}) do found[entry.name]=entry end
+    assert(found['Fade on mouseover'] and found['Faded opacity'] and found['Show fully in combat'],
+        'all per-frame fade options should be registered in Edit Mode')
+    found['Fade on mouseover'].set(nil,true)
+    eq(settings.fadeFrames['frame:FadeSettingsActionBar'].enabled,true)
+    eq(fadeRoot:GetAlpha(),.30)
+    found['Faded opacity'].set(nil,.55)
+    eq(settings.fadeFrames['frame:FadeSettingsActionBar'].opacity,.55)
+    eq(fadeRoot:GetAlpha(),.55)
+    found['Show fully in combat'].set(nil,false)
+    eq(settings.fadeFrames['frame:FadeSettingsActionBar'].showInCombat,false)
+    found['Fade on mouseover'].set(nil,false)
+    eq(fadeRoot:GetAlpha(),1,'turning off a per-frame option restores that frame')
+    found['Faded opacity'].set(nil,.30)
+    found['Show fully in combat'].set(nil,true)
+    EditModeManagerFrame=oldManager
 end)
 test('crafting recipe style uses square uncropped output icons and difficulty colors',function()
     eq(ns:GetSettings('crafting').enabled,true,'crafting recipe styling should default on')
@@ -6816,4 +7052,5 @@ end)
 
 assert(loadfile(root..'/dev/tests/loot_rolls.lua'))()(ns,test,eq,event,flush,frame,editModeLib)
 assert(loadfile(root..'/dev/tests/edit_mode_visibility.lua'))()(ns,test,eq,frame,editModeLib)
+assert(loadfile(root..'/dev/tests/bag_tweaks.lua'))()(ns,test,eq,frame)
 print(n..' tests passed')

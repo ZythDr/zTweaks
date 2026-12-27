@@ -21,6 +21,23 @@ local function showTooltip(self)
 	end
 end
 
+local function enableMouseMotionPropagation(button)
+	if type(InCombatLockdown) ~= 'function' or not InCombatLockdown() then
+		button:SetPropagateMouseMotion(true)
+		return
+	end
+
+	-- CheckButton:SetPropagateMouseMotion is protected. A checkbox widget may
+	-- first be pooled while combat is active, so defer this setup until combat
+	-- ends instead of making the otherwise usable Edit Mode panel error.
+	button:RegisterEvent('PLAYER_REGEN_ENABLED')
+	button:HookScript('OnEvent', function(self, event)
+		if event ~= 'PLAYER_REGEN_ENABLED' or InCombatLockdown() then return end
+		self:UnregisterEvent('PLAYER_REGEN_ENABLED')
+		self:SetPropagateMouseMotion(true)
+	end)
+end
+
 local checkboxMixin = {}
 function checkboxMixin:Setup(data)
 	self.setting = data
@@ -68,7 +85,7 @@ lib.internal:CreatePool(lib.SettingType.Checkbox, function()
 	local frame = CreateFrame('Frame', nil, UIParent, 'EditModeSettingCheckboxTemplate')
 	frame:SetScript('OnLeave', DefaultTooltipMixin.OnLeave)
 	frame:SetScript('OnEnter', showTooltip)
-	frame.Button:SetPropagateMouseMotion(true)
+	enableMouseMotionPropagation(frame.Button)
 	return Mixin(frame, checkboxMixin)
 end, function(_, frame)
 	frame:Hide()

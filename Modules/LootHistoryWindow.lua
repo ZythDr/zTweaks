@@ -9,6 +9,7 @@ local tabs = {}
 local historyInfoButton
 local historyHelpFrame
 local currentSource, currentQuality, searchText = 'all', -1, ''
+local MISCELLANEOUS_QUALITY, HIGHEST_MISCELLANEOUS_QUALITY = 6, 8
 local expandedEntry
 local attachWatcher
 local mover, moverLayout, defaultMoverPosition
@@ -276,6 +277,9 @@ end
 
 local function QualityName(index)
     if index == -1 then return 'All quality' end
+    if index >= MISCELLANEOUS_QUALITY and index <= HIGHEST_MISCELLANEOUS_QUALITY then
+        return 'Miscellaneous'
+    end
     return _G['ITEM_QUALITY' .. index .. '_DESC'] or tostring(index)
 end
 
@@ -319,7 +323,11 @@ end
 
 local function Matches(entry, source, quality, query)
     if source ~= 'all' and entry.kind ~= source then return false end
-    if quality ~= -1 and entry.quality ~= quality then return false end
+    if quality == MISCELLANEOUS_QUALITY then
+        if entry.quality ~= 6 and entry.quality ~= 7 and entry.quality ~= 8 then return false end
+    elseif quality ~= -1 and entry.quality ~= quality then
+        return false
+    end
     if query == '' then return true end
     query = query:lower()
     local terms = {SafeText(entry.name), SafeText(entry.source), SafeText(entry.zone),
@@ -629,7 +637,6 @@ local function RollTooltip(owner, entry)
         if not iconState and choice == 'Pass' then iconState = states.Pass or 5 end
         local name = SafeText(roll.name)
         if roll.isSelf then
-            name = name .. ' (You)'
             hasSelfRoll = true
         end
         local icon = RollTooltipIcon(iconState)
@@ -1129,6 +1136,9 @@ local function SetSourceFilter(source)
 end
 
 local function SetQualityFilter(quality)
+    if quality >= MISCELLANEOUS_QUALITY and quality <= HIGHEST_MISCELLANEOUS_QUALITY then
+        quality = MISCELLANEOUS_QUALITY
+    end
     currentQuality = quality
     UpdateFilterResetButton(attachedFrame and attachedFrame.ztView == 'history')
     RefreshList(true)
@@ -1165,7 +1175,7 @@ local function SetupFilterMenuModern(dropdown)
         end
 
         local qualityMenu = root:CreateButton('Item quality')
-        for index = -1, 8 do
+        for index = -1, MISCELLANEOUS_QUALITY do
             local quality = index
             qualityMenu:CreateRadio(QualityName(quality),
                 function() return currentQuality == quality end,
@@ -1184,7 +1194,7 @@ local function SetupFilterMenuLegacy(dropdown)
             AddLegacyFilterRadio(level, 'Personal loot', currentSource == 'personal', function() SetSourceFilter('personal') end)
             AddLegacyFilterRadio(level, 'Group rolls', currentSource == 'group', function() SetSourceFilter('group') end)
         elseif level == 2 and menuList == 'quality' then
-            for index = -1, 8 do
+            for index = -1, MISCELLANEOUS_QUALITY do
                 local quality = index
                 AddLegacyFilterRadio(level, QualityName(quality), currentQuality == quality,
                     function() SetQualityFilter(quality) end)

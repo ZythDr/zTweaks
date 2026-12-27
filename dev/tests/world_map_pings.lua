@@ -79,7 +79,8 @@ end
 
 local function Client(name, surname, overrides, lateMap)
     local env = setmetatable({}, {__index = _G})
-    local client = {env = env, time = 10, x = 20, y = 30, sent = {}, chat = {}, frames = {},
+    local client = {env = env, time = 10, x = 20, y = 30, sent = {}, chat = {}, sounds = {},
+        superTrackChanges = {}, frames = {},
         name = name .. ' ' .. surname, roster = {{'Billy', 'Bones'}}, group = 'PARTY'}
     local ns = {modules = {}, defaults = {}}
     function ns:RegisterModule(key, module, defaults) self.modules[key], self.defaults[key] = module, defaults end
@@ -199,6 +200,13 @@ local function Client(name, surname, overrides, lateMap)
             client:Dispatch('USER_WAYPOINT_UPDATED')
         end,
     }
+    env.C_SuperTrack = {
+        SetSuperTrackedUserWaypoint = function(enabled)
+            client.superTrackChanges[#client.superTrackChanges + 1] = enabled
+        end,
+    }
+    env.SOUNDKIT = {UI_MAP_WAYPOINT_SUPER_TRACK_ON = 'UI_MAP_WAYPOINT_SUPER_TRACK_ON'}
+    env.PlaySound = function(sound) client.sounds[#client.sounds + 1] = sound end
     env.SetItemRef = function(_, text)
         if client.nativeLinkUsesLua then
             env.C_Map.SetUserWaypoint(env.C_Map.GetUserWaypointFromHyperlink(text))
@@ -475,25 +483,27 @@ Test('auto-accept tracks readback and protects manual, unknown and reloaded pins
     client:Receive(linkB)
     Equal(client.point.position.x, .50001)
     Equal(#client.sent, 0)
-    Equal(#client.chat, 0)
+    Equal(client.chat[1], 'Billy Bones shared a ' .. linkA)
+    Equal(client.chat[2], 'Billy Bones shared a ' .. linkB)
     -- Accepting the same location through a native chat link makes it personal.
     client.env.SetItemRef('worldmap:84:5000:2000', linkB, 'LeftButton')
     client:Tick()
     client:Receive(linkC)
-    Equal(client.chat[1], 'Billy Bones shared a ' .. linkC)
+    Equal(client.chat[3], 'Billy Bones shared a ' .. linkC .. ' (Personal pin protected)')
     Equal(client.point.position.x, .50001)
     Equal(#client.sent, 0)
     client.env.C_Map.ClearUserWaypoint()
     client:Tick()
     client:Receive(linkC)
     Equal(client.point.uiMapID, 1453)
+    Equal(client.chat[4], 'Billy Bones shared a ' .. linkC)
     client:Set('enabled', false)
     Equal(client.point.uiMapID, 1453)
     client:Set('enabled', true)
     client:Tick()
     client:Receive(linkA)
     Equal(client.point.uiMapID, 1453)
-    Equal(#client.chat, 2)
+    Equal(client.chat[5], 'Billy Bones shared a ' .. linkA .. ' (Personal pin protected)')
     client:Set('protectPersonalWaypoint', false)
     client:Tick()
     client:Receive(linkA)
@@ -511,7 +521,7 @@ Test('auto-accept tracks readback and protects manual, unknown and reloaded pins
     client.badRead = 'secret'
     client:Tick()
     client:Receive(linkB)
-    Equal(#client.chat, 6)
+    Equal(#client.chat, 10)
     Equal(client.point.position.x, .25001)
     client.badRead = nil
     client.point = c -- an external path that only raises the update event
@@ -519,11 +529,54 @@ Test('auto-accept tracks readback and protects manual, unknown and reloaded pins
     client:Tick()
     client:Receive(linkA)
     Equal(client.point, c)
+    Equal(client.chat[11], 'Billy Bones shared a ' .. linkA .. ' (Personal pin protected)')
     local reloaded = Client('Lime', 'Wire', {autoAccept = true})
     reloaded.point = a
     reloaded:Receive(linkB)
     Equal(reloaded.point, a)
     Equal(#reloaded.chat, 1)
+end)
+
+Test('accepted pins notify, supertrack and play one native sound after verified placement', function()
+    local client = Client('Lime', 'Wire', {autoAccept = true})
+    client.map:Hide()
+    client:Receive(linkA)
+    Equal(client.map:IsShown(), false)
+    Equal(client.point.position.x, .25)
+    Equal(client.chat[1], 'Billy Bones shared a ' .. linkA)
+    Equal(client.superTrackChanges[1], true)
+    Equal(client.sounds[1], 'UI_MAP_WAYPOINT_SUPER_TRACK_ON')
+    Equal(#client.superTrackChanges, 1)
+    Equal(#client.sounds, 1)
+
+    -- The receive cooldown suppresses duplicate broadcast delivery in full.
+    client:Receive(linkA)
+    Equal(#client.chat, 1)
+    Equal(#client.superTrackChanges, 1)
+    Equal(#client.sounds, 1)
+
+    client:Tick()
+    client:Receive(Link(Point(12, .5, .5)))
+    Equal(client.chat[2], 'Billy Bones shared a ' .. Link(Point(12, .5, .5)))
+    Equal(#client.superTrackChanges, 1)
+    Equal(#client.sounds, 1)
+
+    client.failedPlacement = true
+    client:Tick()
+    client:Receive(linkB)
+    Equal(client.chat[3], 'Billy Bones shared a ' .. linkB)
+    Equal(#client.superTrackChanges, 1)
+    Equal(#client.sounds, 1)
+
+    -- A SetUserWaypoint success without a matching readback is not accepted.
+    client.failedPlacement = false
+    client:Set('protectPersonalWaypoint', false)
+    client.badRead = 'secret'
+    client:Tick()
+    client:Receive(linkC)
+    Equal(client.chat[4], 'Billy Bones shared a ' .. linkC)
+    Equal(#client.superTrackChanges, 1)
+    Equal(#client.sounds, 1)
 end)
 
 Test('failed auto replacement preserves ownership of the prior received pin', function()
@@ -532,13 +585,13 @@ Test('failed auto replacement preserves ownership of the prior received pin', fu
     client.failedPlacement = true
     client:Tick()
     client:Receive(linkB)
-    Equal(client.chat[1], 'Billy Bones shared a ' .. linkB)
+    Equal(client.chat[2], 'Billy Bones shared a ' .. linkB)
     Equal(client.point.position.x, .25)
     client.failedPlacement = false
     client:Tick()
     client:Receive(linkC)
     Equal(client.point.uiMapID, 1453)
-    Equal(#client.chat, 1)
+    Equal(#client.chat, 3)
 end)
 
 Test('two group members can broadcast and auto-accept with no echo', function()
@@ -561,7 +614,7 @@ Test('two group members can broadcast and auto-accept with no echo', function()
     Equal(#receiver.sent, 1)
     Equal(#sender.sent, 1)
     Equal(sender.point.position.x, .25)
-    Equal(sender.chat[1], 'Billy Bones shared a ' .. linkC)
+    Equal(sender.chat[1], 'Billy Bones shared a ' .. linkC .. ' (Personal pin protected)')
     receiver:Dispatch('USER_WAYPOINT_UPDATED')
     Equal(#receiver.sent, 1)
     Equal(receiver.map.width, 740)

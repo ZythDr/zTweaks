@@ -1,5 +1,44 @@
 local _, ns = ...
 
+local function RegisterAddonCompartmentEntry()
+    local compartment = _G.AddonCompartmentFrame
+    if not compartment or type(compartment.RegisterAddon) ~= 'function' then return end
+    if ns.addonCompartmentEntry then return end
+
+    local addonName = ns.name or 'zTweaks'
+    local registered = type(compartment.registeredAddons) == 'table' and compartment.registeredAddons or {}
+    for _, entry in ipairs(registered) do
+        if type(entry) == 'table' and entry.addonName == addonName and entry.text == 'zTweaks' then
+            ns.addonCompartmentEntry = entry
+            return
+        end
+    end
+
+    local entry = {
+        text = 'zTweaks',
+        addonName = addonName,
+        icon = 'Interface\\Icons\\INV_Misc_Gear_01',
+        notCheckable = true,
+        registerForAnyClick = true,
+        func = function(_, inputData)
+            local buttonName = type(inputData) == 'table' and inputData.buttonName or inputData
+            if not buttonName or buttonName == 'LeftButton' then ns:ToggleOptions() end
+        end,
+        funcOnEnter = function(button)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(button, 'ANCHOR_RIGHT')
+            GameTooltip:SetText('zTweaks')
+            GameTooltip:AddLine('Left-click to open or close zTweaks settings.', 1, 1, 1, true)
+            GameTooltip:Show()
+        end,
+        funcOnLeave = function()
+            if GameTooltip then GameTooltip:Hide() end
+        end,
+    }
+    local ok = pcall(compartment.RegisterAddon, compartment, entry)
+    if ok then ns.addonCompartmentEntry = entry end
+end
+
 local function AddLauncher(panel, anchor, label, key)
     local button = CreateFrame('Button', nil, panel, 'UIPanelButtonTemplate')
     button:SetSize(190, 24)
@@ -13,6 +52,7 @@ local function AddLauncher(panel, anchor, label, key)
 end
 
 function ns:InitializeOptions()
+    RegisterAddonCompartmentEntry()
     local root = CreateFrame('Frame', 'zTweaksOptions')
     local rootTitle = root:CreateFontString(nil, 'ARTWORK', 'GameFontNormalLarge')
     rootTitle:SetPoint('TOPLEFT', 16, -16)
@@ -33,9 +73,13 @@ function ns:InitializeOptions()
     ns:RegisterOptionsModule('crafting', 'Crafting',
         'Color recipes by skill-up difficulty and show uncropped icons for crafted items.')
     ns:RegisterOptionsModule('editModeTweaks', 'Edit Mode Tweaks',
-        'Move the native FPS counter in Edit Mode and fade selected Blizzard frames while the pointer is away.')
+        'Move the native FPS counter in Edit Mode and configure visibility for each selected Blizzard frame.',
+        'edit-mode-frame-fading-v1.2')
     ns:RegisterOptionsModule('statusBars', 'Status Bars',
         'Add radial XP and reputation progress rings with optional hiding of Blizzard’s horizontal bars.')
+    ns:RegisterOptionsModule('comboPlates', 'Combo Plates',
+        'Show Rogue and Cat Form Druid combo points on the current hostile target’s nameplate.',
+        'comboPlates-v1.1')
     ns:RegisterOptionsModule('cooldownBars', 'Cooldown Manager Bars',
         'Keep Blizzard tracked buff bars together, growing upward or downward without replacing their artwork.')
     ns:RegisterOptionsModule('lootRolls', 'Loot Rolls',
@@ -91,6 +135,10 @@ function ns:InitializeOptions()
             'auctionatorCountdownDuration', 3, 10, 1, 'sec', enabledKey)
         UI.Check(page, 'zTweaksAuctionatorBackgroundSkip', 'Click outside the countdown to skip scan',
             'auctionatorBackgroundSkip', nil, enabledKey)
+        UI.Check(page, 'zTweaksAuctionatorSkipPostponesNextScan', 'Skip Scan postpones the next scan by one interval',
+            'auctionatorSkipPostponesNextScan',
+            'Wait one configured scan interval before showing another countdown. Outside clicks, tab clicks, and inventory shortcuts still skip only the current visit.',
+            enabledKey)
         local notice = page.layout:Text('')
         local function RefreshCompatibility()
             local message = ns.AuctionatorAutoscan:GetCompatibilityNotice()
@@ -197,12 +245,15 @@ function ns:InitializeOptions()
 
         page.layout:Heading('Feed content')
         local qualityChoices = {{-1, 'Any quality'}}
-        for quality = 0, 8 do
+        for quality = 0, 5 do
             if ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
                 qualityChoices[#qualityChoices + 1] = {
                     quality, _G['ITEM_QUALITY' .. quality .. '_DESC'] or ('Quality ' .. quality),
                 }
             end
+        end
+        if ITEM_QUALITY_COLORS and (ITEM_QUALITY_COLORS[6] or ITEM_QUALITY_COLORS[7] or ITEM_QUALITY_COLORS[8]) then
+            qualityChoices[#qualityChoices + 1] = {6, 'Miscellaneous'}
         end
         UI.Choice(page, 'zTweaksLootFeedMinimumQuality', 'Minimum item quality', 'minimumQuality', qualityChoices,
             'Items below this quality are omitted from the feed.', 'enabled')
@@ -271,21 +322,10 @@ function ns:InitializeOptions()
 
     ns:RegisterOptionsPage('editModeTweaks', function(page)
         UI.Check(page, 'zTweaksEditModeMasterToggle', 'Enable Edit Mode Tweaks', 'enabled',
-            'Allow FPS and notification movers, plus optional action bar, micro menu, and bag bar fading.')
+            'Allow FPS and notification movers, plus per-frame visibility settings in Edit Mode.')
         page.layout:Heading('Edit Mode')
         UI.Check(page, 'zTweaksEditModeFPSToggle', 'FPS counter in Edit Mode', 'fpsInEditMode',
             'Show an Edit Mode drag handle for Blizzard’s native Ctrl+R FPS counter. If Edit Mode placement is unavailable, hold Shift while dragging the counter.')
-
-        page.layout:Heading('Mouseover fading')
-        UI.Check(page, 'zTweaksFadeActionBarsToggle', 'Fade action bars on mouseover', 'fadeActionBars',
-            'Fade Blizzard action bars while the pointer is away. Each bar becomes fully visible while hovered.')
-        UI.Number(page, 'zTweaksActionBarsOpacitySlider', 'Action bar opacity', 'fadeActionBarsOpacity', .10, 1, .05, '%', 'fadeActionBars')
-        UI.Check(page, 'zTweaksFadeMicroMenuToggle', 'Fade micro menu on mouseover', 'fadeMicroMenu',
-            'Fade the micro menu while the pointer is away, and restore it while hovered.')
-        UI.Number(page, 'zTweaksMicroMenuOpacitySlider', 'Micro menu opacity', 'fadeMicroMenuOpacity', .10, 1, .05, '%', 'fadeMicroMenu')
-        UI.Check(page, 'zTweaksFadeBagBarToggle', 'Fade bag bar on mouseover', 'fadeBagBar',
-            'Fade the bag bar while the pointer is away, and restore it while hovered.')
-        UI.Number(page, 'zTweaksBagBarOpacitySlider', 'Bag bar opacity', 'fadeBagBarOpacity', .10, 1, .05, '%', 'fadeBagBar')
 
         page.layout:Heading('Notifications')
         UI.Check(page, 'zTweaksStackNotificationsToggle', 'Stack Battle.net Toast and Shard Transfer Alert', 'stackNotifications',
@@ -296,7 +336,6 @@ function ns:InitializeOptions()
         ns:BuildWorldMapPinsOptions(page, UI)
     end)
 
-    local DAY_CYCLE_STYLE_CHOICES = {{'default', 'Default'}, {'compact', 'Compact'}}
     local STRATA_CHOICES = {
         {'BACKGROUND', 'Background'}, {'LOW', 'Low'}, {'MEDIUM', 'Medium'}, {'HIGH', 'High'},
         {'DIALOG', 'Dialog'}, {'FULLSCREEN', 'Fullscreen'},
@@ -319,18 +358,22 @@ function ns:InitializeOptions()
             for _, control in ipairs(activeControls) do control:SetShown(settings.radialEnabled == true) end
             panel:SetHeight(settings.radialEnabled and 238 or 112)
         end
-        local function AddCheckbox(name, label, setting)
+        local function AddCheckbox(name, label, setting, alwaysVisible, readChecked, toSettingValue)
             local row = CreateFrame('Frame', name .. suffix, panel, 'EditModeSettingCheckboxTemplate')
             row:SetSize(320, 32)
             row:SetPoint('TOPLEFT', 18, y)
             row.Label:SetText(label)
             function row:OnCheckButtonClick()
-                local checked = not ns:GetSettings('statusBars')[setting]
+                local settings = ns:GetSettings('statusBars')
+                local current = readChecked and readChecked(settings) or settings[setting] == true
+                local checked = not current
                 self.Button:SetChecked(checked)
-                ns:SetSetting('statusBars', setting, checked)
+                ns:SetSetting('statusBars', setting, toSettingValue and toSettingValue(checked) or checked)
             end
-            refreshers[setting] = function(settings) row.Button:SetChecked(settings[setting]) end
-            if setting ~= 'radialEnabled' then ShowWhenRingsEnabled(row) end
+            refreshers[setting] = function(settings)
+                row.Button:SetChecked(readChecked and readChecked(settings) or settings[setting] == true)
+            end
+            if not alwaysVisible and setting ~= 'radialEnabled' then ShowWhenRingsEnabled(row) end
             row:Show()
             y = y - 32
         end
@@ -369,7 +412,9 @@ function ns:InitializeOptions()
             y = y - 32
         end
         AddCheckbox('zTweaksStatusBarsToggle', 'Enable Minimap Status Bars', 'radialEnabled')
-        AddDropdown('zTweaksMinimapDayCycleStyle', 'Day/Night Indicator', 'dayCycleStyle', DAY_CYCLE_STYLE_CHOICES, true)
+        AddCheckbox('zTweaksMinimapDayCycleToggle', 'Custom Day/Night Indicator', 'dayCycleStyle', true,
+            function(settings) return settings.dayCycleStyle == 'compact' end,
+            function(checked) return checked and 'compact' or 'default' end)
         AddCheckbox('zTweaksStatusBarHideNativeToggle', 'Hide Blizzard XP & Reputation Bars', 'hideNativeBars')
         AddCheckbox('zTweaksStatusBarAnimateGains', 'Animate Gains', 'animateGains')
 
@@ -423,78 +468,74 @@ function ns:InitializeOptions()
             'Mark current XP, rested XP and reputation progress on the minimap bars.', 'radialEnabled')
     end)
 
+    ns:RegisterOptionsPage('comboPlates', function(page)
+        UI.Check(page, 'zTweaksComboPlatesEnabled', 'Enable Combo Plates', 'enabled',
+            'Show combo points on the current hostile target’s nameplate for Rogues and Druids in Cat Form.')
+        page.layout:Heading('Display')
+        UI.Choice(page, 'zTweaksComboPlatesDisplayStyle', 'Display style', 'displayStyle', {
+            {'individual', 'Individual'}, {'numeric', 'Numeric'},
+        }, 'Choose individual combo point slots or a single numbered point for any layout.', 'enabled')
+        UI.Choice(page, 'zTweaksComboPlatesLayout', 'Layout', 'layout', {
+            {'topCenter', 'Top Center'},
+            {'topLeft', 'Top Left'},
+            {'topRight', 'Top Right'},
+            {'belowCastbar', 'Below Castbar'},
+            {'custom', 'Custom'},
+        }, 'Choose where combo points appear on the target nameplate.', 'enabled')
+        UI.Choice(page, 'zTweaksComboPlatesTheme', 'Theme', 'theme', {
+            {'class', 'Class default'},
+            {'rogue', 'Rogue Red'},
+            {'rogueBlue', 'Rogue Blue'},
+            {'druid', 'Druid'},
+        }, 'Choose Rogue red, Rogue blue or Druid combo point artwork. Class default follows your character.',
+            'enabled', 'comboPlates-theme-v1.1')
+        UI.Check(page, 'zTweaksComboPlatesAnimate', 'Animate combo point gains', 'animate',
+            'Play the class-specific acquisition effect only for newly gained combo points.', 'enabled')
+        local testModeButton = UI.Action(page, 'zTweaksComboPlatesTestMode', 'Start test mode', 190, function()
+            local settings = ns:GetSettings('comboPlates')
+            ns:SetSetting('comboPlates', 'testMode', not settings.testMode)
+        end, 'enabled')
+        local function RefreshTestModeButton()
+            testModeButton:SetText(ns:GetSettings('comboPlates').testMode and 'Stop test mode' or 'Start test mode')
+        end
+        UI.Tooltip(testModeButton, 'Combo Plates test mode',
+            'Cycle a simulated 0–5 combo point count once per second on your current hostile target’s visible nameplate. This does not change your actual combo points.')
+        page:Watch('testMode', RefreshTestModeButton)
+        RefreshTestModeButton()
+
+        local customHeading = page.layout:Heading('Custom layout')
+        local customAnchor = UI.Choice(page, 'zTweaksComboPlatesCustomAnchor', 'Anchor point', 'customAnchor', {
+            {'TOPLEFT', 'Top Left'}, {'TOP', 'Top'}, {'TOPRIGHT', 'Top Right'},
+            {'LEFT', 'Left'}, {'CENTER', 'Center'}, {'RIGHT', 'Right'},
+            {'BOTTOMLEFT', 'Bottom Left'}, {'BOTTOM', 'Bottom'}, {'BOTTOMRIGHT', 'Bottom Right'},
+        }, 'Anchor to the matching point on the target healthbar.', 'enabled')
+        local customScale = UI.Number(page, 'zTweaksComboPlatesCustomScale', 'Scale', 'customScale',
+            .4, 2, .05, '%', 'enabled')
+        local customX = UI.Number(page, 'zTweaksComboPlatesCustomX', 'X offset', 'customX',
+            -100, 100, 1, 'px', 'enabled')
+        local customY = UI.Number(page, 'zTweaksComboPlatesCustomY', 'Y offset', 'customY',
+            -100, 100, 1, 'px', 'enabled')
+        local customRows = {
+            customAnchor:GetParent():GetParent(),
+            customScale:GetParent():GetParent(),
+            customX:GetParent():GetParent(),
+            customY:GetParent():GetParent(),
+        }
+        local function RefreshCustomVisibility()
+            local shown = ns:GetSettings('comboPlates').layout == 'custom'
+            customHeading:SetShown(shown)
+            for _, row in ipairs(customRows) do row:SetShown(shown) end
+            page:Reflow()
+        end
+        page:Watch('layout', RefreshCustomVisibility)
+        RefreshCustomVisibility()
+    end)
+
     local dialog = EditModeSystemSettingsDialog
     if dialog and dialog.UpdateDialog and hooksecurefunc then
         local minimapOptions, refreshControls
-        local currentPlacement, positionFade
-        local function FadeMinimapStatusBarOptions()
-            if not minimapOptions.CreateAnimationGroup then return end
-            if not positionFade then
-                positionFade = minimapOptions:CreateAnimationGroup()
-                local alpha = positionFade:CreateAnimation('Alpha')
-                alpha:SetFromAlpha(0.65)
-                alpha:SetToAlpha(1)
-                alpha:SetDuration(0.14)
-                positionFade:SetScript('OnFinished', function()
-                    if minimapOptions then minimapOptions:SetAlpha(1) end
-                end)
-            end
-            positionFade:Stop()
-            minimapOptions:SetAlpha(1)
-            positionFade:Play()
-        end
         local function PositionMinimapStatusBarOptions()
-            if not minimapOptions or not dialog.GetTop then return end
-
-            local screenWidth, screenHeight = UIParent:GetWidth(), UIParent:GetHeight()
-            local dialogLeft, dialogRight = dialog:GetLeft(), dialog:GetRight()
-            local dialogTop, dialogBottom = dialog:GetTop(), dialog:GetBottom()
-            local panelWidth, panelHeight = minimapOptions:GetWidth(), minimapOptions:GetHeight()
-            if not (screenWidth and screenHeight and dialogLeft and dialogRight and dialogTop
-                and dialogBottom and panelWidth and panelHeight) then return end
-
-            local gap = 8
-            local placeBelow = dialogBottom - gap >= panelHeight
-            local placeAbove = screenHeight - dialogTop - gap >= panelHeight
-            local sideTopFits = dialogTop >= panelHeight
-            local sideBottomFits = screenHeight - dialogBottom >= panelHeight
-            local placeRight = screenWidth - dialogRight - gap >= panelWidth
-                and (sideTopFits or sideBottomFits)
-            local placeLeft = dialogLeft - gap >= panelWidth and (sideTopFits or sideBottomFits)
-            local placement = placeBelow and 'below'
-                or placeAbove and 'above'
-                or placeRight and (sideTopFits and 'right-top' or 'right-bottom')
-                or placeLeft and (sideTopFits and 'left-top' or 'left-bottom')
-                or 'clamped'
-            local placementChanged = currentPlacement ~= nil and currentPlacement ~= placement
-            currentPlacement = placement
-
-            minimapOptions:ClearAllPoints()
-            if placeBelow then
-                minimapOptions:SetPoint('TOPLEFT', dialog, 'BOTTOMLEFT', 0, -gap)
-            elseif placeAbove then
-                minimapOptions:SetPoint('BOTTOMLEFT', dialog, 'TOPLEFT', 0, gap)
-            elseif placeRight then
-                if sideTopFits then
-                    minimapOptions:SetPoint('TOPLEFT', dialog, 'TOPRIGHT', gap, 0)
-                else
-                    minimapOptions:SetPoint('BOTTOMLEFT', dialog, 'BOTTOMRIGHT', gap, 0)
-                end
-            elseif placeLeft then
-                if sideTopFits then
-                    minimapOptions:SetPoint('TOPRIGHT', dialog, 'TOPLEFT', -gap, 0)
-                else
-                    minimapOptions:SetPoint('BOTTOMRIGHT', dialog, 'BOTTOMLEFT', -gap, 0)
-                end
-            else
-                -- If the native panel is boxed in, keep the child on-screen and
-                -- re-evaluate its position whenever Blizzard updates the dialog.
-                local left = math.max(0, math.min(dialogLeft, screenWidth - panelWidth))
-                local bottom = math.max(0, math.min(dialogBottom - gap - panelHeight,
-                    screenHeight - panelHeight))
-                minimapOptions:SetPoint('BOTTOMLEFT', UIParent, 'BOTTOMLEFT', left, bottom)
-            end
-            if placementChanged then FadeMinimapStatusBarOptions() end
+            if ns.EditModeChildPanels then ns.EditModeChildPanels:Schedule(dialog) end
         end
         local function UpdateMinimapStatusBars(setting)
             local show = MinimapCluster and dialog.attachedToSystem == MinimapCluster
@@ -506,6 +547,9 @@ function ns:InitializeOptions()
                 minimapOptions:SetFrameStrata(dialog:GetFrameStrata())
                 minimapOptions:SetFrameLevel(dialog:GetFrameLevel() + 10)
                 minimapOptions:EnableMouse(true)
+                if ns.EditModeChildPanels then
+                    ns.EditModeChildPanels:Register('status-bars-minimap', minimapOptions, dialog, 10)
+                end
                 local border = CreateFrame('Frame', nil, minimapOptions, 'DialogBorderTranslucentTemplate')
                 border:SetAllPoints(minimapOptions)
                 local title = minimapOptions:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight')

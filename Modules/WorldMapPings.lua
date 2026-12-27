@@ -3,7 +3,7 @@ local KEY = 'worldMapPings'
 local Pins = {}
 ns:RegisterModule(KEY, Pins, {
     enabled = true, broadcast = false, autoAccept = false, protectPersonalWaypoint = true,
-    shareBinding = '', quickShare = true,
+    notifyWhenBroadcastDisabled = true, shareBinding = '', quickShare = true,
 })
 
 local PREFIX, VERSION = 'zTweaksMapPin', '1:'
@@ -149,27 +149,30 @@ function Pins:ShareWaypoint()
 end
 
 function Pins:TryAccept(point, incoming)
-    if not self.settings.autoAccept or InCombat() then return false end
+    if not self.settings.broadcast then return false, 'broadcast-disabled' end
+    if not self.settings.autoAccept then return false, 'auto-accept-disabled' end
+    if InCombat() then return false, 'combat' end
     if self.settings.protectPersonalWaypoint then
         local known, current = CurrentWaypoint()
-        if not known or (current and not SameWaypoint(self.autoWaypoint, current)) then return false end
+        if not known then return false, 'waypoint-state-unavailable' end
+        if current and not SameWaypoint(self.autoWaypoint, current) then return false, 'personal-protected' end
     end
     local allowed, canSet = NativeCall('CanSetUserWaypointOnMap', incoming.mapID)
-    if not allowed or canSet ~= true then return false end
+    if not allowed or canSet ~= true then return false, 'cannot-place' end
     local previousOwner = self.autoWaypoint
     local ok, placed = NativeCall('SetUserWaypoint', point)
     -- Read back the stored coordinates because the client can normalize them.
     local _, current = CurrentWaypoint()
     if not ok or placed ~= true then
         self.autoWaypoint = SameWaypoint(previousOwner, current) and previousOwner or nil
-        return false
+        return false, 'placement-failed'
     end
     if SameLocation(current, incoming) then
         self.autoWaypoint = current
         return true
     end
     self.autoWaypoint = nil
-    return false
+    return false, 'readback-mismatch'
 end
 
 function Pins:Receive(prefix, message, channel, sender)
@@ -195,8 +198,20 @@ function Pins:Receive(prefix, message, channel, sender)
     if not snapshot then return end
 
     self.lastReceived[key] = now
-    if not self:TryAccept(point, snapshot) and DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage(member.name .. ' shared a ' .. link)
+    local accepted, reason = self:TryAccept(point, snapshot)
+    if accepted then
+        -- Forever's native waypoint flow uses this API to select a user waypoint.
+        -- Its addon wrappers play the matching selection sound separately.
+        if C_SuperTrack and type(C_SuperTrack.SetSuperTrackedUserWaypoint) == 'function' then
+            pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+        end
+        if PlaySound and SOUNDKIT and SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON then
+            pcall(PlaySound, SOUNDKIT.UI_MAP_WAYPOINT_SUPER_TRACK_ON)
+        end
+    end
+    if DEFAULT_CHAT_FRAME and (self.settings.broadcast or self.settings.notifyWhenBroadcastDisabled ~= false) then
+        local suffix = reason == 'personal-protected' and ' (Personal pin protected)' or ''
+        DEFAULT_CHAT_FRAME:AddMessage(member.name .. ' shared a ' .. link .. suffix)
     end
 end
 

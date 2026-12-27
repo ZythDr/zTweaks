@@ -6,6 +6,20 @@ local actionBarFrameNames = {
 	'MultiBar5', 'MultiBar6', 'MultiBar7', 'PetActionBar', 'StanceBar', 'PossessActionBar',
 	'TotemFrame', 'OverrideActionBar', 'ExtraAbilityContainer', 'ZoneAbilityFrame',
 }
+local legacyFadeGroups = {
+	{setting = 'fadeActionBars', opacitySetting = 'fadeActionBarsOpacity', frameNames = actionBarFrameNames},
+	{setting = 'fadeMicroMenu', opacitySetting = 'fadeMicroMenuOpacity', frameNames = {'MicroMenu', 'MicroMenuContainer'}},
+	{setting = 'fadeBagBar', opacitySetting = 'fadeBagBarOpacity', frameNames = {'BagsBar'}},
+}
+local DEFAULT_FADE_OPACITY = 0.30
+local DEFAULT_SHOW_IN_COMBAT = true
+local DEFAULT_FADE_FRAME_OPTIONS = {
+	enabled = false,
+	opacity = DEFAULT_FADE_OPACITY,
+	showInCombat = DEFAULT_SHOW_IN_COMBAT,
+	clickThrough = false,
+}
+local FADE_TOOLTIP_NAMES = {'GameTooltip', 'SettingsTooltip'}
 local FPS_HANDLE_WIDTH = 74
 local FPS_HANDLE_VERTICAL_PADDING = 8
 local fpsFrameWidth = FramerateFrame and FramerateFrame.GetWidth and FramerateFrame:GetWidth() or 100
@@ -17,12 +31,7 @@ local defaults = {
 	fpsHandleScale = 1,
 	fpsHandleWidth = FPS_HANDLE_WIDTH,
 	fpsHandleHeight = math.max(fpsFrameHeight, 1) + FPS_HANDLE_VERTICAL_PADDING,
-	fadeActionBars = false,
-	fadeMicroMenu = false,
-	fadeBagBar = false,
-	fadeActionBarsOpacity = 0.30,
-	fadeMicroMenuOpacity = 0.30,
-	fadeBagBarOpacity = 0.30,
+	fadeFrames = {},
 	stackNotifications = false,
 	positions = {},
 	notificationPositions = {},
@@ -623,11 +632,32 @@ function EditModeTweaks:MigrateLegacySettings()
 		settings.fpsHandleWidth = FPS_HANDLE_WIDTH
 	end
 	if settings.fadeOpacity ~= nil then
-		local legacyOpacity = tonumber(settings.fadeOpacity) or defaults.fadeActionBarsOpacity
+		local legacyOpacity = tonumber(settings.fadeOpacity) or DEFAULT_FADE_OPACITY
 		settings.fadeActionBarsOpacity = legacyOpacity
 		settings.fadeMicroMenuOpacity = legacyOpacity
 		settings.fadeBagBarOpacity = legacyOpacity
 		settings.fadeOpacity = nil
+	end
+
+	settings.fadeFrames = type(settings.fadeFrames) == 'table' and settings.fadeFrames or {}
+	for _, group in ipairs(legacyFadeGroups) do
+		if settings[group.setting] == true then
+			local opacity = tonumber(settings[group.opacitySetting]) or DEFAULT_FADE_OPACITY
+			opacity = math.max(0, math.min(opacity, 1.00))
+			for _, frameName in ipairs(group.frameNames) do
+				local key = 'frame:' .. frameName
+				if type(settings.fadeFrames[key]) ~= 'table' then
+					settings.fadeFrames[key] = {
+						enabled = true,
+						opacity = opacity,
+						showInCombat = DEFAULT_SHOW_IN_COMBAT,
+						clickThrough = DEFAULT_FADE_FRAME_OPTIONS.clickThrough,
+					}
+				end
+			end
+		end
+		settings[group.setting] = nil
+		settings[group.opacitySetting] = nil
 	end
 end
 
@@ -904,142 +934,614 @@ function EditModeTweaks:SetupFPSCounter()
 	return true
 end
 
-function EditModeTweaks:GetFadeOpacity(setting)
-	local opacity = tonumber(self.settings[setting]) or defaults[setting] or 0.30
-	return math.max(0.10, math.min(opacity, 1.00))
-end
-
-function EditModeTweaks:UpdateFadeTarget(target)
-	if not target or not target.root or not target.root.SetAlpha then return end
-	local hovered = next(target.hovered) ~= nil
-	local alpha
-	if target.enabled and not hovered then
-		alpha = self:GetFadeOpacity(target.opacitySetting)
-	else
-		alpha = target.originalAlpha
-	end
-	if target.root.GetAlpha and target.root:GetAlpha() == alpha then return end
-	target.root:SetAlpha(alpha)
-end
-
 local function IsFadeFrameWithin(frame, ancestor)
 	while frame do
 		if frame == ancestor then return true end
-		frame = frame.GetParent and frame:GetParent()
+		-- GetMouseFoci() can return Blizzard-owned cursor objects which are
+		-- forbidden to addon-tainted code. Treat those as outside the target.
+		local ok, parent = pcall(function() return frame:GetParent() end)
+		if not ok then return false end
+		frame = parent
 	end
 	return false
 end
 
-function EditModeTweaks:ReconcileFadeHover(target, hiddenFrame)
-	if not target or not target.enabled or not target.hovered then return end
-	local changed = false
-	for hoveredFrame in pairs(target.hovered) do
-		local hidden = hiddenFrame and IsFadeFrameWithin(hoveredFrame, hiddenFrame)
-		local stillHovered = hoveredFrame.IsMouseOver and hoveredFrame:IsMouseOver()
-		if hidden or not stillHovered then
-			target.hovered[hoveredFrame] = nil
-			changed = true
-		end
-	end
-	if changed then self:UpdateFadeTarget(target) end
+local function ClampFadeOpacity(value)
+	local opacity = tonumber(value) or DEFAULT_FADE_OPACITY
+	return math.max(0, math.min(opacity, 1.00))
 end
 
-function EditModeTweaks:ReconcileAllFadeHover()
-	for _, target in pairs(self.fadeTargets or {}) do
-		self:ReconcileFadeHover(target)
+function EditModeTweaks:GetFadeFrameKey(frame)
+	if not frame then return nil end
+	local name = frame.GetName and frame:GetName()
+	if name and name ~= '' then return 'frame:' .. name end
+	if frame.system ~= nil then
+		return 'system:' .. tostring(frame.system) .. ':' .. tostring(frame.systemIndex or 0)
+	end
+	return nil
+end
+
+function EditModeTweaks:GetFadeFrameOptions(key)
+	local options = self.settings and self.settings.fadeFrames and self.settings.fadeFrames[key]
+	return type(options) == 'table' and options or DEFAULT_FADE_FRAME_OPTIONS
+end
+
+function EditModeTweaks:SetFadeFrameOption(key, setting, value)
+	if not key or not self.settings then return end
+	self.settings.fadeFrames = type(self.settings.fadeFrames) == 'table' and self.settings.fadeFrames or {}
+	local options = self.settings.fadeFrames[key]
+	if type(options) ~= 'table' then
+		options = {
+			enabled = DEFAULT_FADE_FRAME_OPTIONS.enabled,
+			opacity = DEFAULT_FADE_FRAME_OPTIONS.opacity,
+			showInCombat = DEFAULT_FADE_FRAME_OPTIONS.showInCombat,
+			clickThrough = DEFAULT_FADE_FRAME_OPTIONS.clickThrough,
+		}
+		self.settings.fadeFrames[key] = options
+	end
+	if setting == 'opacity' then
+		value = ClampFadeOpacity(value)
+	elseif setting == 'enabled' or setting == 'showInCombat' or setting == 'clickThrough' then
+		value = value == true
+	else
+		return
+	end
+	options[setting] = value
+	self:RefreshFadeGroups()
+end
+
+function EditModeTweaks:GetFadeFrameDisplayName(frame)
+	local name = frame and (frame.editModeName or frame.displayName)
+	if type(name) ~= 'string' or name == '' then
+		name = frame and frame.GetName and frame:GetName()
+	end
+	if type(name) ~= 'string' or name == '' then return 'Edit Mode frame' end
+	name = name:gsub('(%l)(%u)', '%1 %2'):gsub('(%a)(%d)', '%1 %2'):gsub('_', ' ')
+	return name
+end
+
+local FRAME_STRATA_ORDER = {
+	BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+	FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
+}
+
+local function IsFramePartOfFadeTarget(frame, target)
+	if not frame or not target then return false end
+	return IsFadeFrameWithin(frame, target.root)
+end
+
+function EditModeTweaks:UpdateFadeTarget(target, combatOverride)
+	if not target or not target.root or not target.root.SetAlpha then return end
+	local canTrackHover = target.sensorActive == true or target.nativeHooksReady == true
+	local hovered = canTrackHover and self:IsFadeTargetMouseOver(target) or false
+	local inCombat = combatOverride
+	if inCombat == nil then inCombat = self.fadeCombatActive end
+	if inCombat == nil and type(InCombatLockdown) == 'function' then inCombat = InCombatLockdown() end
+	inCombat = target.showInCombat and inCombat == true
+	local alpha
+	if target.enabled and canTrackHover and not hovered and not inCombat then
+		alpha = target.opacity
+	elseif target.enabled and inCombat then
+		alpha = 1
+	else
+		alpha = target.originalAlpha
+	end
+	target.faded = target.enabled and canTrackHover and not hovered and not inCombat
+	self:SetFadeTargetClickThrough(target, target.clickThrough == true and target.faded)
+	if not target.root.GetAlpha or target.root:GetAlpha() ~= alpha then
+		target.root:SetAlpha(alpha)
+		target.controlled = true
 	end
 end
 
-function EditModeTweaks:AttachFadeDescendants(target, frame)
-	if not frame or target.hooked[frame] or not frame.HookScript then return end
-	target.hooked[frame] = true
-
-	frame:HookScript('OnEnter', function(hoveredFrame)
-		if not target.enabled then return end
-		-- Register the new frame first so reconciling a departing sibling does
-		-- not briefly fade a group that is still under the pointer.
-		target.hovered[hoveredFrame] = true
-		-- A rapid transition can leave the previous bar's OnLeave unobserved.
-		-- Use each new enter event to clear stale hover records across all groups.
-		self:ReconcileAllFadeHover()
-		self:UpdateFadeTarget(target)
-	end)
-	frame:HookScript('OnLeave', function()
-		if not target.enabled then return end
-		local function reconcileLeave()
-			self:ReconcileFadeHover(target)
+function EditModeTweaks:IsFadeTargetMouseOver(target)
+	local root = target and target.root
+	if not root or (root.IsVisible and not root:IsVisible()) then return false end
+	if root.IsMouseOver and root:IsMouseOver() then return true end
+	local sensor = target.sensor
+	if sensor and sensor.IsMouseOver and sensor:IsMouseOver() then return true end
+	for frame in pairs(target.nativeHooks or {}) do
+		if frame.IsMouseOver and frame:IsMouseOver() then return true end
+	end
+	if type(GetMouseFoci) == 'function' then
+		local ok, mouseFoci = pcall(GetMouseFoci)
+		if ok and type(mouseFoci) == 'table' then
+			for index = 1, #mouseFoci do
+				if IsFramePartOfFadeTarget(mouseFoci[index], target) then return true end
+			end
 		end
-		if C_Timer and C_Timer.After then C_Timer.After(0, reconcileLeave) else reconcileLeave() end
-	end)
-	frame:HookScript('OnHide', function(hiddenFrame)
-		if not target.enabled then return end
-		self:ReconcileFadeHover(target, hiddenFrame)
-	end)
-	frame:HookScript('OnShow', function(shownFrame)
-		if not target.enabled then return end
-		self:AttachFadeDescendants(target, shownFrame)
-	end)
-
-	if frame.GetChildren then
-		for _, child in ipairs({frame:GetChildren()}) do
-			self:AttachFadeDescendants(target, child)
+	end
+	for _, tooltipName in ipairs(FADE_TOOLTIP_NAMES) do
+		local tooltip = _G[tooltipName]
+		if tooltip and tooltip.IsShown and tooltip:IsShown() then
+			local owner = tooltip.GetOwner and tooltip:GetOwner()
+			if IsFramePartOfFadeTarget(owner, target) then return true end
 		end
+	end
+	return false
+end
+
+local function GetFrameChildren(frame)
+	if not frame or not frame.GetChildren then return {} end
+	return {frame:GetChildren()}
+end
+
+local function ReadFadeMouseState(frame, allowCombined)
+	if type(frame.IsMouseClickEnabled) == 'function' and type(frame.SetMouseClickEnabled) == 'function' then
+		local ok, state = pcall(function()
+			return {kind = 'click', click = frame:IsMouseClickEnabled() == true}
+		end)
+		if ok then return state end
+	end
+	if allowCombined and type(frame.IsMouseEnabled) == 'function' and type(frame.EnableMouse) == 'function' then
+		local ok, state = pcall(function()
+			return {kind = 'combined', enabled = frame:IsMouseEnabled() == true}
+		end)
+		if ok then return state end
 	end
 end
 
-function EditModeTweaks:AttachFadeGroup(key, frameNames, setting, opacitySetting)
-	local root
-	for _, frameName in ipairs(frameNames) do
-		if _G[frameName] then
-			root = _G[frameName]
-			break
+local function ApplyFadeMouseState(frame, state, disabled)
+	return pcall(function()
+		if state.kind == 'click' then
+			if disabled then frame:SetMouseClickEnabled(false)
+			else frame:SetMouseClickEnabled(state.click) end
+		elseif disabled then
+			frame:EnableMouse(false)
+		else
+			frame:EnableMouse(state.enabled)
 		end
+	end)
+end
+
+function EditModeTweaks:SetFadeTargetClickThrough(target, enabled)
+	if not target or not target.root then return true end
+	if enabled then
+		target.mouseStates = target.mouseStates or {}
+		local complete = true
+		local pending, index = {target.root}, 1
+		while pending[index] do
+			local frame = pending[index]
+			index = index + 1
+			if frame ~= target.sensor then
+				local state = target.mouseStates[frame]
+				if state and state.kind == 'combined' and target.sensorActive ~= true then
+					if ApplyFadeMouseState(frame, state, false) then
+						target.mouseStates[frame] = nil
+					else
+						complete = false
+					end
+				elseif type(frame.SetMouseClickEnabled) == 'function'
+					or (target.sensorActive == true and type(frame.EnableMouse) == 'function') then
+					state = state or ReadFadeMouseState(frame, target.sensorActive == true)
+					if state then
+						target.mouseStates[frame] = state
+						if not ApplyFadeMouseState(frame, state, true) then complete = false end
+					end
+				end
+				for _, child in ipairs(GetFrameChildren(frame)) do pending[#pending + 1] = child end
+			end
+		end
+		if not complete then
+			self.fadeMouseStatePending = true
+			self:RefreshFadeCombatEvents()
+		end
+		return complete
 	end
 
-	local existing = self.fadeTargets[key]
-	if not root then
-		if existing then
-			existing.enabled = false
-			for hoveredFrame in pairs(existing.hovered) do existing.hovered[hoveredFrame] = nil end
-			existing.root:SetAlpha(existing.originalAlpha)
+	local states = target.mouseStates
+	if not states then return true end
+	local complete = true
+	for frame, state in pairs(states) do
+		if ApplyFadeMouseState(frame, state, false) then
+			states[frame] = nil
+		else
+			complete = false
 		end
+	end
+	if complete then
+		target.mouseStates = nil
+	else
+		self.fadeMouseStatePending = true
+		self:RefreshFadeCombatEvents()
+	end
+	return complete
+end
+
+local function GetFadeSensorFrameLevel(root, selection)
+	local maximum = root and root.GetFrameLevel and root:GetFrameLevel() or 0
+	local pending, index = {root}, 1
+	if selection and selection ~= root then pending[#pending + 1] = selection end
+	while pending[index] do
+		local frame = pending[index]
+		index = index + 1
+		if frame and frame.GetFrameLevel then
+			maximum = math.max(maximum, frame:GetFrameLevel() or 0)
+		end
+		for _, child in ipairs(GetFrameChildren(frame)) do pending[#pending + 1] = child end
+	end
+	return maximum + 1
+end
+
+local function GetFadeSensorStrata(root, selection)
+	local rootStrata = root and root.GetFrameStrata and root:GetFrameStrata() or 'MEDIUM'
+	local selectionStrata = selection and selection.GetFrameStrata and selection:GetFrameStrata()
+	if selectionStrata and (FRAME_STRATA_ORDER[selectionStrata] or 0) > (FRAME_STRATA_ORDER[rootStrata] or 0) then
+		return selectionStrata
+	end
+	return rootStrata
+end
+
+function EditModeTweaks:PositionFadeSensor(target)
+	local sensor, root = target and target.sensor, target and target.root
+	if not sensor or not root or not sensor.SetAllPoints then return end
+	sensor:ClearAllPoints()
+	-- Keep the sensor inside the actual Edit Mode element. Expanding it to the
+	-- union of child bounds can inflate grid movers when Blizzard has hidden or
+	-- recycled buttons positioned outside the visible bar.
+	sensor:SetAllPoints(root)
+end
+
+local function FrameExtendsBeyondFadeRoot(root, frame)
+	if not root or not frame or frame == root then return false end
+	local ok, rootLeft, rootRight, rootBottom, rootTop, left, right, bottom, top = pcall(function()
+		local rootLeft = root.GetLeft and root:GetLeft()
+		local rootRight = root.GetRight and root:GetRight()
+		local rootBottom = root.GetBottom and root:GetBottom()
+		local rootTop = root.GetTop and root:GetTop()
+		local left = frame.GetLeft and frame:GetLeft()
+		local right = frame.GetRight and frame:GetRight()
+		local bottom = frame.GetBottom and frame:GetBottom()
+		local top = frame.GetTop and frame:GetTop()
+		return rootLeft, rootRight, rootBottom, rootTop, left, right, bottom, top
+	end)
+	if not ok then return false end
+	local function IsReadableCoordinate(value)
+		if type(issecretvalue) == 'function' then
+			local secretOK, secret = pcall(issecretvalue, value)
+			if not secretOK or secret then return false end
+		end
+		return type(value) == 'number'
+	end
+	if not IsReadableCoordinate(rootLeft) or not IsReadableCoordinate(rootRight) or
+		not IsReadableCoordinate(rootBottom) or not IsReadableCoordinate(rootTop) or
+		not IsReadableCoordinate(left) or not IsReadableCoordinate(right) or
+		not IsReadableCoordinate(bottom) or not IsReadableCoordinate(top) then return false end
+	local compareOK, extends = pcall(function()
+		return left < rootLeft or right > rootRight or bottom < rootBottom or top > rootTop
+	end)
+	if not compareOK then return false end
+	if type(issecretvalue) == 'function' then
+		local secretOK, secret = pcall(issecretvalue, extends)
+		if not secretOK or secret then return false end
+	end
+	return extends == true
+end
+
+function EditModeTweaks:SetFadeSensorShown(target, shown)
+	local sensor = target and target.sensor
+	if not sensor then return false end
+	target.sensorShouldShow = shown
+	if type(InCombatLockdown) == 'function' and InCombatLockdown() then
+		self.fadeSensorSetupPending = true
+		local isShown = sensor.IsShown and sensor:IsShown() == true
+		if isShown == shown then target.sensorActive = shown; return true end
+		return false
+	end
+	if sensor.IsShown and sensor:IsShown() == shown then
+		target.sensorActive = shown
+		return true
+	end
+	if sensor.SetShown then sensor:SetShown(shown)
+	elseif shown and sensor.Show then sensor:Show()
+	elseif not shown and sensor.Hide then sensor:Hide() end
+	target.sensorActive = shown
+	return true
+end
+
+function EditModeTweaks:AttachFadeFallbackHooks(target, overflowOnly)
+	target.nativeHooks = target.nativeHooks or setmetatable({}, {__mode = 'k'})
+	local pending, index = {target.root}, 1
+	while pending[index] do
+		local frame = pending[index]
+		index = index + 1
+		local alreadyInteractive = frame and frame.IsMouseMotionEnabled and frame:IsMouseMotionEnabled()
+		local neededForHover = not overflowOnly or FrameExtendsBeyondFadeRoot(target.root, frame)
+		if alreadyInteractive and neededForHover and frame.HookScript and not target.nativeHooks[frame] then
+			target.nativeHooks[frame] = true
+			frame:HookScript('OnEnter', function()
+				if not target.enabled then return end
+				self:UpdateFadeTarget(target)
+			end)
+			frame:HookScript('OnLeave', function()
+				if target.enabled then self:UpdateFadeTarget(target) end
+			end)
+		end
+		for _, child in ipairs(GetFrameChildren(frame)) do pending[#pending + 1] = child end
+	end
+	target.nativeHooksReady = next(target.nativeHooks) ~= nil
+	return target.nativeHooksReady
+end
+
+function EditModeTweaks:EnsureFadeSensor(target)
+	if target.sensor then
+		if target.sensorReady then self:PositionFadeSensor(target) end
+		return target.sensorReady == true
+	end
+	if type(InCombatLockdown) == 'function' and InCombatLockdown() then
+		self.fadeSensorSetupPending = true
+		return false
+	end
+	local root = target.root
+	local sensor = CreateFrame('Frame', nil, root)
+	sensor.zTweaksFadeSensor = true
+	target.sensor = sensor
+	local lib = self:GetLibEditMode()
+	target.selection = (lib and lib.frameSelections and lib.frameSelections[root]) or root.Selection or root.selection
+	if sensor.Hide then sensor:Hide() end
+	self:PositionFadeSensor(target)
+	if sensor.SetFrameStrata and sensor.SetFrameLevel then
+		sensor:SetFrameStrata(GetFadeSensorStrata(root, target.selection))
+		sensor:SetFrameLevel(GetFadeSensorFrameLevel(root, target.selection))
+	end
+
+	-- Script assignment may enable motion implicitly. Configure every sensor
+	-- input property after the handlers so the sensor's final state is explicit.
+	sensor:SetScript('OnEnter', function() self:UpdateFadeTarget(target) end)
+	sensor:SetScript('OnLeave', function() self:UpdateFadeTarget(target) end)
+	local configured = pcall(function()
+		assert(sensor.SetMouseMotionEnabled and sensor.SetMouseClickEnabled and
+			sensor.SetPropagateMouseMotion and sensor.SetPropagateMouseClicks,
+			'Forever mouse propagation APIs are unavailable')
+		sensor:SetMouseMotionEnabled(true)
+		sensor:SetMouseClickEnabled(false)
+		sensor:SetPropagateMouseMotion(true)
+		sensor:SetPropagateMouseClicks(true)
+	end)
+	target.sensorReady = configured == true
+	if not target.sensorReady then
+		if sensor.Hide then sensor:Hide() end
+		return false
+	end
+	return true
+end
+
+function EditModeTweaks:RestoreFadeTarget(target)
+	if not target then return end
+	self:SetFadeTargetClickThrough(target, false)
+	target.enabled = false
+	if target.controlled and target.root and target.root.SetAlpha and target.originalAlpha ~= nil and
+		(not target.root.GetAlpha or target.root:GetAlpha() ~= target.originalAlpha) then
+		target.root:SetAlpha(target.originalAlpha)
+	end
+	target.controlled = false
+	self:SetFadeSensorShown(target, false)
+end
+
+function EditModeTweaks:AttachFadeTarget(key, root)
+	if not key or not root then return nil end
+	self.fadeTargets = self.fadeTargets or {}
+	self.fadeTargetCache = self.fadeTargetCache or {}
+	local target = self.fadeTargetCache[key]
+	if target and target.root ~= root then
+		self:RestoreFadeTarget(target)
+		target = nil
+	end
+	if not target then
+		target = {root = root}
+		self.fadeTargetCache[key] = target
+	end
+	local options = self:GetFadeFrameOptions(key)
+	if self.settings.enabled ~= true or options.enabled ~= true then
+		self:RestoreFadeTarget(target)
+		self.fadeTargets[key] = nil
 		return nil
 	end
-
-	local target = existing
-	if not target or target.root ~= root then
-		if target and target.root and target.root.SetAlpha then
-			target.enabled = false
-			for hoveredFrame in pairs(target.hovered) do target.hovered[hoveredFrame] = nil end
-			target.root:SetAlpha(target.originalAlpha)
-		end
-		target = {
-			root = root,
-			originalAlpha = root.GetAlpha and root:GetAlpha() or 1,
-			hovered = {},
-			hooked = setmetatable({}, {__mode = 'k'}),
-		}
-		self.fadeTargets[key] = target
+	if not target.enabled then
+		target.originalAlpha = root.GetAlpha and root:GetAlpha() or 1
+		target.controlled = false
 	end
-
-	target.enabled = self.settings.enabled == true and self.settings[setting] == true
-	target.opacitySetting = opacitySetting
-	if target.enabled then
-		self:AttachFadeDescendants(target, root)
-	else
-		for hoveredFrame in pairs(target.hovered) do target.hovered[hoveredFrame] = nil end
+	target.enabled = true
+	target.opacity = ClampFadeOpacity(options.opacity)
+	target.showInCombat = options.showInCombat ~= false
+	target.clickThrough = options.clickThrough == true
+	local sensorReady = self:EnsureFadeSensor(target)
+	if sensorReady then
+		self:SetFadeSensorShown(target, true)
+		self:AttachFadeFallbackHooks(target, true)
+	elseif not self.fadeSensorSetupPending then
+		self:AttachFadeFallbackHooks(target)
 	end
+	self.fadeTargets[key] = target
 	self:UpdateFadeTarget(target)
 	return target
 end
 
+function EditModeTweaks:InstallFadeTooltipRefreshHooks()
+	self.fadeTooltipHooksInstalled = self.fadeTooltipHooksInstalled or setmetatable({}, {__mode = 'k'})
+	for _, tooltipName in ipairs(FADE_TOOLTIP_NAMES) do
+		local tooltip = _G[tooltipName]
+		if tooltip and tooltip.HookScript and not self.fadeTooltipHooksInstalled[tooltip] then
+			self.fadeTooltipHooksInstalled[tooltip] = true
+			tooltip:HookScript('OnHide', function()
+				for _, target in pairs(self.fadeTargets or {}) do self:UpdateFadeTarget(target) end
+			end)
+		end
+	end
+end
+
+function EditModeTweaks:RegisterFadeSystemSettingsForFrame(frame)
+	local lib = self:GetLibEditMode()
+	local types = lib and lib.SettingType
+	if not (lib and lib.AddSystemSettings and types and types.Checkbox and frame and frame.system ~= nil) then return false end
+	local systemID, systemIndex = frame.system, frame.systemIndex
+	local registrationKey = tostring(systemID) .. ':' .. tostring(systemIndex or '')
+	self.fadeSystemSettingsRegistered = self.fadeSystemSettingsRegistered or {}
+	if self.fadeSystemSettingsRegistered[registrationKey] then return true end
+
+	local key = self:GetFadeFrameKey(frame)
+	if not key then return false end
+	local displayName = self:GetFadeFrameDisplayName(frame)
+	local settings = {
+		{
+			kind = types.Checkbox,
+			name = 'Fade on mouseover',
+			desc = 'Fade ' .. displayName .. ' while the pointer is away.',
+			default = DEFAULT_FADE_FRAME_OPTIONS.enabled,
+			disabled = function() return self.settings.enabled ~= true end,
+			get = function() return self:GetFadeFrameOptions(key).enabled == true end,
+			set = function(_, value) self:SetFadeFrameOption(key, 'enabled', value == true) end,
+		},
+	}
+	if types.Slider then
+		settings[#settings + 1] = {
+			kind = types.Slider,
+			name = 'Faded opacity',
+			desc = 'Set the opacity used while this frame is not hovered.',
+			default = DEFAULT_FADE_FRAME_OPTIONS.opacity,
+			minValue = 0,
+			maxValue = 1.00,
+			valueStep = 0.05,
+			formatter = function(value) return math.floor(value * 100 + 0.5) .. '%' end,
+			disabled = function()
+				return self.settings.enabled ~= true or self:GetFadeFrameOptions(key).enabled ~= true
+			end,
+			get = function() return ClampFadeOpacity(self:GetFadeFrameOptions(key).opacity) end,
+			set = function(_, value) self:SetFadeFrameOption(key, 'opacity', value) end,
+		}
+	end
+	settings[#settings + 1] = {
+		kind = types.Checkbox,
+		name = 'Show fully in combat',
+		desc = 'Restore this frame to full opacity while in combat.',
+		default = DEFAULT_FADE_FRAME_OPTIONS.showInCombat,
+		disabled = function()
+			return self.settings.enabled ~= true or self:GetFadeFrameOptions(key).enabled ~= true
+		end,
+		get = function() return self:GetFadeFrameOptions(key).showInCombat ~= false end,
+		set = function(_, value) self:SetFadeFrameOption(key, 'showInCombat', value == true) end,
+	}
+	settings[#settings + 1] = {
+		kind = types.Checkbox,
+		name = 'Click-through while faded',
+		desc = 'Let mouse input pass through this frame while it is faded.',
+		default = DEFAULT_FADE_FRAME_OPTIONS.clickThrough,
+		disabled = function()
+			return self.settings.enabled ~= true or self:GetFadeFrameOptions(key).enabled ~= true
+		end,
+		get = function() return self:GetFadeFrameOptions(key).clickThrough == true end,
+		set = function(_, value) self:SetFadeFrameOption(key, 'clickThrough', value == true) end,
+	}
+
+	local registered = pcall(lib.AddSystemSettings, lib, systemID, settings, systemIndex)
+	if registered then
+		self.fadeSystemSettingsRegistered[registrationKey] = true
+		local extension = lib.internal and lib.internal.extension
+		if extension and ns.EditModeChildPanels then
+			ns.EditModeChildPanels:Register('lib-editmode-settings', extension, EditModeSystemSettingsDialog, 20)
+		end
+	end
+	return registered
+end
+
+function EditModeTweaks:RefreshFadeCombatEvents()
+	local needsCombatRefresh = false
+	for _, target in pairs(self.fadeTargets or {}) do
+		if target.enabled and target.showInCombat then
+			needsCombatRefresh = true
+			break
+		end
+	end
+	local needsRegenRefresh = self.fadeSensorSetupPending == true or self.fadeMouseStatePending == true
+	if needsCombatRefresh or needsRegenRefresh then
+		if not self.fadeCombatEventFrame then
+			self.fadeCombatEventFrame = CreateFrame('Frame')
+			self.fadeCombatEventFrame:SetScript('OnEvent', function(_, event)
+				self.fadeCombatActive = event == 'PLAYER_REGEN_DISABLED'
+				if event == 'PLAYER_REGEN_ENABLED'
+					and (self.fadeSensorSetupPending or self.fadeMouseStatePending) then
+					self.fadeSensorSetupPending = false
+					self.fadeMouseStatePending = false
+					self:RefreshFadeGroups()
+					return
+				end
+				for _, target in pairs(self.fadeTargets or {}) do self:UpdateFadeTarget(target) end
+			end)
+		end
+		if not self.fadeCombatEventsRegistered then
+			self.fadeCombatActive = type(InCombatLockdown) == 'function' and InCombatLockdown() == true or false
+			self.fadeCombatEventFrame:RegisterEvent('PLAYER_REGEN_DISABLED')
+			self.fadeCombatEventFrame:RegisterEvent('PLAYER_REGEN_ENABLED')
+			self.fadeCombatEventsRegistered = true
+		end
+	elseif self.fadeCombatEventsRegistered then
+		self.fadeCombatEventFrame:UnregisterAllEvents()
+		self.fadeCombatEventsRegistered = false
+		self.fadeCombatActive = nil
+	end
+end
+
 function EditModeTweaks:RefreshFadeGroups()
 	self.fadeTargets = self.fadeTargets or {}
-	for _, frameName in ipairs(actionBarFrameNames) do
-		self:AttachFadeGroup('action:' .. frameName, {frameName}, 'fadeActionBars', 'fadeActionBarsOpacity')
+	self.fadeTargetCache = self.fadeTargetCache or {}
+	local manager = EditModeManagerFrame
+	local systemFrames = manager and manager.registeredSystemFrames
+	local nativeRoots = {}
+	local wanted = {}
+	if type(systemFrames) == 'table' then
+		for _, frame in ipairs(systemFrames) do
+			local key = self:GetFadeFrameKey(frame)
+			if key then
+				nativeRoots[#nativeRoots + 1] = frame
+				self:RegisterFadeSystemSettingsForFrame(frame)
+				local options = self:GetFadeFrameOptions(key)
+				if self.settings.enabled == true and options.enabled == true then
+					if self:AttachFadeTarget(key, frame) then wanted[key] = true end
+				end
+			end
+		end
 	end
-	self:AttachFadeGroup('microMenu', {'MicroMenu', 'MicroMenuContainer'}, 'fadeMicroMenu', 'fadeMicroMenuOpacity')
-	self:AttachFadeGroup('bagBar', {'BagsBar'}, 'fadeBagBar', 'fadeBagBarOpacity')
+
+	-- Preserve old configurations for any legacy Blizzard frames that were not
+	-- registered as Edit Mode systems, while avoiding a second target for a frame
+	-- already covered by one of the native systems above.
+	for _, group in ipairs(legacyFadeGroups) do
+		for _, frameName in ipairs(group.frameNames) do
+			local frame = _G[frameName]
+			local key = frame and self:GetFadeFrameKey(frame)
+			local options = key and self:GetFadeFrameOptions(key)
+			if frame and options and self.settings.enabled == true and options.enabled == true then
+				local covered = false
+				for _, root in ipairs(nativeRoots) do
+					if IsFadeFrameWithin(frame, root) then covered = true; break end
+				end
+				if not covered and self:AttachFadeTarget(key, frame) then wanted[key] = true end
+			end
+		end
+	end
+
+	for key, target in pairs(self.fadeTargets) do
+		if not wanted[key] then
+			self:RestoreFadeTarget(target)
+			self.fadeTargets[key] = nil
+		end
+	end
+	for key, target in pairs(self.fadeTargetCache) do
+		if not wanted[key] then
+			if target.enabled then
+				self:RestoreFadeTarget(target)
+			elseif target.mouseStates then
+				self:SetFadeTargetClickThrough(target, false)
+			elseif target.sensor and target.sensorShouldShow == false then
+				self:SetFadeSensorShown(target, false)
+			end
+		end
+	end
+	if next(wanted) then self:InstallFadeTooltipRefreshHooks() end
+	if not (type(InCombatLockdown) == 'function' and InCombatLockdown()) then
+		self.fadeSensorSetupPending = false
+	end
+	self:RefreshFadeCombatEvents()
 end
 
 function EditModeTweaks:Initialize()
@@ -1096,9 +1598,7 @@ function EditModeTweaks:OnSettingsChanged(setting)
 			self:RestoreFPSFramePosition()
 			self:UpdateFPSFallback()
 		end
-	elseif setting == 'fadeActionBars' or setting == 'fadeMicroMenu' or
-		setting == 'fadeBagBar' or setting == 'fadeActionBarsOpacity' or
-		setting == 'fadeMicroMenuOpacity' or setting == 'fadeBagBarOpacity' then
+	elseif setting == 'fadeFrames' then
 		self:RefreshFadeGroups()
 	end
 end

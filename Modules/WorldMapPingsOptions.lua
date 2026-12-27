@@ -11,7 +11,10 @@ function ns:BuildWorldMapPinsOptions(panel, UI)
     Checkbox('Enable WorldMap Pins', 'enabled', 'Enable sharing and the native map pin enhancement.')
     layout:Heading('Map pin sharing')
     Checkbox('Broadcast map pins', 'broadcast', 'Share new map pins with group members using zTweaks.')
-    Checkbox('Automatically accept shared map pins', 'autoAccept', 'Place incoming pins automatically when the game allows it.')
+    Checkbox('Show incoming pin notices when broadcasts are off', 'notifyWhenBroadcastDisabled',
+        'Keep local chat notices for valid incoming pins while your World Map broadcast button is off.')
+    Checkbox('Automatically accept shared map pins', 'autoAccept',
+        'Place incoming pins automatically when the game allows it. Automatic placement only runs while broadcasting is on.')
     Checkbox('Protect manually placed map pins', 'protectPersonalWaypoint',
         'Keep your current personal map pin and put incoming pins in chat.', 'autoAccept')
 

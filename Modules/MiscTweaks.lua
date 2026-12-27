@@ -9,6 +9,7 @@ ns:RegisterModule('miscTweaks', Misc, {
     auctionatorScanInterval = 10,
     auctionatorCountdownDuration = 5,
     auctionatorBackgroundSkip = true,
+    auctionatorSkipPostponesNextScan = false,
 })
 
 local button, currentForm
@@ -123,7 +124,8 @@ end
 
 function Misc:OnSettingsChanged(setting)
     if setting and setting:match('^auctionator') then
-        if setting == 'auctionatorAutoscanEnabled' or setting == 'auctionatorBackgroundSkip' then
+        if setting == 'auctionatorAutoscanEnabled' or setting == 'auctionatorBackgroundSkip'
+            or setting == 'auctionatorSkipPostponesNextScan' then
             ns.AuctionatorAutoscan:Refresh(setting)
         end
         return
